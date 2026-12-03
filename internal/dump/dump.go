@@ -558,6 +558,10 @@ func nodeString(n ast.Node) string {
 		return fmt.Sprintf("UnaryExpression(%s)", t.Op)
 	case *ast.ConcatExpr:
 		return "ConcatExpr"
+	case *ast.UnpackExpression:
+		return "UnpackExpression"
+	case *ast.ColumnListSpec:
+		return "ColumnListSpec"
 	case *ast.BinaryExpression:
 		// See ASTBinaryExpression::GetSQLForOperator in parse_tree.cc for
 		// how is_not combines with the operator name.

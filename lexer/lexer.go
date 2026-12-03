@@ -330,6 +330,10 @@ func (l *lexer) next() (token.Token, error) {
 	}
 
 	// Operators and punctuation, longest match first.
+	if strings.HasPrefix(l.sql[l.pos:], "?::") {
+		l.pos += 3
+		return l.emit(token.QDCOLON, start), nil
+	}
 	two := ""
 	if l.pos+2 <= len(l.sql) {
 		two = l.sql[l.pos : l.pos+2]
@@ -362,6 +366,12 @@ func (l *lexer) next() (token.Token, error) {
 	case "|>":
 		l.pos += 2
 		return l.emit(token.PIPE_INPUT, start), nil
+	case "**":
+		l.pos += 2
+		return l.emit(token.UNPACK, start), nil
+	case "::":
+		l.pos += 2
+		return l.emit(token.DCOLON, start), nil
 	}
 
 	if kind := singleCharKind[c]; kind != token.ILLEGAL {

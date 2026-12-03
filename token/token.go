@@ -63,6 +63,9 @@ const (
 	PIPE_INPUT // |>
 	BACKSLASH  // \ (only for lenient macro expansion)
 	EXCL       // ! (standalone; the parser rejects it as unexpected)
+	UNPACK     // ** (unpack operator)
+	DCOLON     // :: (cast operator)
+	QDCOLON    // ?:: (safe cast operator)
 
 	// SCRIPT_LABEL is an identifier that opens a labeled script statement, e.g.
 	// the "L1" in "L1: BEGIN ... END". The lexer force-emits this in place of

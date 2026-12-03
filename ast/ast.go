@@ -6318,3 +6318,21 @@ type ConcatExpr struct {
 }
 
 func (n *ConcatExpr) Children() []Node { return n.Operands }
+
+// UnpackExpression is the "**<expr>" unpack operator; see
+// ASTUnpackExpression in googlesql/parser/parse_tree.h.
+type UnpackExpression struct {
+	Span
+	Expr Node `json:"expr"`
+}
+
+func (n *UnpackExpression) Children() []Node { return children(n.Expr) }
+
+// ColumnListSpec is the COLUMNS(<expr>) construct; see ASTColumnListSpec in
+// googlesql/parser/parse_tree.h.
+type ColumnListSpec struct {
+	Span
+	ColumnNames Node `json:"column_names"`
+}
+
+func (n *ColumnListSpec) Children() []Node { return children(n.ColumnNames) }

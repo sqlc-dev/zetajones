@@ -13015,8 +13015,67 @@ func (p *parser) parseUnary() (ast.Node, error) {
 			Op:      tok.Image,
 			Operand: operand,
 		}, nil
+	case token.UNPACK:
+		return p.parseUnpackExpression()
 	}
 	return p.parsePostfix()
+}
+
+// atColumnListSpec reports whether the next tokens begin a COLUMNS(...)
+// column list spec; see column_list_spec in googlesql.tm. COLUMNS followed by
+// "(" is always the column list spec where one is allowed (AMBIGUOUS CASE 19).
+func (p *parser) atColumnListSpec() bool {
+	return isKeyword(p.peek(), "COLUMNS") && p.peekAt(1).Kind == token.LPAREN
+}
+
+// parseColumnListSpec parses "COLUMNS ( expression )"; see column_list_spec
+// in googlesql.tm.
+func (p *parser) parseColumnListSpec() (*ast.ColumnListSpec, error) {
+	colTok := p.advance() // COLUMNS
+	p.advance()           // (
+	saved := p.allowDotStar
+	p.allowDotStar = false
+	expr, err := p.parseExpression()
+	p.allowDotStar = saved
+	if err != nil {
+		return nil, err
+	}
+	rparen, err := p.expect(token.RPAREN, `")"`)
+	if err != nil {
+		return nil, err
+	}
+	return &ast.ColumnListSpec{Span: span(colTok.Pos, rparen.End), ColumnNames: expr}, nil
+}
+
+// parseUnpackExpression parses the "**" unpack operator: "** COLUMNS(...)",
+// "** ( COLUMNS(...) )", or "** expression" with unary precedence; see
+// unpack_expression in googlesql.tm.
+func (p *parser) parseUnpackExpression() (ast.Node, error) {
+	tok := p.advance() // **
+	p.allowDotStar = false
+	if p.atColumnListSpec() {
+		spec, err := p.parseColumnListSpec()
+		if err != nil {
+			return nil, err
+		}
+		return &ast.UnpackExpression{Span: span(tok.Pos, spec.End()), Expr: spec}, nil
+	}
+	if p.peek().Kind == token.LPAREN && isKeyword(p.peekAt(1), "COLUMNS") && p.peekAt(2).Kind == token.LPAREN {
+		save := p.pos
+		lparen := p.advance()
+		spec, err := p.parseColumnListSpec()
+		if err == nil && p.peek().Kind == token.RPAREN {
+			rparen := p.advance()
+			p.setExtent(spec, lparen.Pos, rparen.End)
+			return &ast.UnpackExpression{Span: span(tok.Pos, rparen.End), Expr: spec}, nil
+		}
+		p.pos = save
+	}
+	operand, err := p.parseUnary()
+	if err != nil {
+		return nil, err
+	}
+	return &ast.UnpackExpression{Span: span(tok.Pos, p.extEnd(operand)), Expr: operand}, nil
 }
 
 // parsePostfix parses a primary expression followed by postfix operators:
