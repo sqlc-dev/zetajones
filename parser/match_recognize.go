@@ -36,7 +36,7 @@ func (p *parser) parsePostfixTableOperators(node ast.Node) (ast.Node, error) {
 	// parenthesized join (which falls through to an "Expected end of input"
 	// error at the enclosing level).
 	switch node.(type) {
-	case *ast.TablePathExpression, *ast.TableSubquery, *ast.TVF:
+	case *ast.TablePathExpression, *ast.TableSubquery, *ast.TVF, *ast.GroupRows:
 		if isKeyword(p.peek(), "PIVOT") || isKeyword(p.peek(), "UNPIVOT") {
 			clause, err := p.parsePivotOrUnpivotClause()
 			if err != nil {
@@ -99,6 +99,9 @@ func attachPostfixOperator(node ast.Node, clause ast.Node) ast.Node {
 		t.PostfixOperators = append(t.PostfixOperators, clause)
 		t.Stop = clause.End()
 	case *ast.ParenthesizedJoin:
+		t.PostfixOperators = append(t.PostfixOperators, clause)
+		t.Stop = clause.End()
+	case *ast.GroupRows:
 		t.PostfixOperators = append(t.PostfixOperators, clause)
 		t.Stop = clause.End()
 	case *ast.GraphTableQuery:

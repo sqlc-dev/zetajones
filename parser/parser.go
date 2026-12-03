@@ -7118,7 +7118,7 @@ func (p *parser) parseAlterIndexStatement(alterTok token.Token) (ast.Statement, 
 	}
 	list := &ast.AlterActionList{}
 	for {
-		action, err := p.parseAlterIndexAction()
+		action, err := p.parseAlterIndexAction(stmt.Plain)
 		if err != nil {
 			return nil, err
 		}
@@ -7137,10 +7137,12 @@ func (p *parser) parseAlterIndexStatement(alterTok token.Token) (ast.Statement, 
 // parseAlterIndexAction parses one alter_index_action: SET OPTIONS (...),
 // ADD COLUMN [IF NOT EXISTS] c [OPTIONS(...)], DROP COLUMN [IF EXISTS] c,
 // ALTER COLUMN [IF EXISTS] c SET OPTIONS (...), or REBUILD.
-func (p *parser) parseAlterIndexAction() (ast.Node, error) {
+func (p *parser) parseAlterIndexAction(plain bool) (ast.Node, error) {
 	tok := p.peek()
-	// Spanner "ADD STORED COLUMN c" / "DROP STORED COLUMN c".
-	if p.spanner() && (isKeyword(tok, "ADD") || isKeyword(tok, "DROP")) && isKeyword(p.peekAt(1), "STORED") {
+	// "ADD STORED COLUMN c" / "DROP STORED COLUMN c" on a SEARCH or VECTOR
+	// index (see alter_index_action in googlesql.tm), or on a plain Spanner
+	// index.
+	if (p.spanner() || !plain) && (isKeyword(tok, "ADD") || isKeyword(tok, "DROP")) && isKeyword(p.peekAt(1), "STORED") {
 		p.advance() // ADD or DROP
 		p.advance() // STORED
 		if _, err := p.expectKeyword("COLUMN"); err != nil {
@@ -9254,8 +9256,15 @@ func (p *parser) parseWithClauseEntry() (*ast.WithClauseEntry, error) {
 	if p.isReserved(tok) {
 		return nil, p.errorf(tok.Pos, "Syntax error: Unexpected keyword %s", strings.ToUpper(tok.Image))
 	}
-	ident := p.parseIdentifierToken(p.advance())
+	identTok := p.advance()
+	ident := p.parseIdentifierToken(identTok)
 	if p.peek().Kind == token.LPAREN {
+		// TIMESTAMP and VERSION followed by "(" lex as the special
+		// function-call tokens of the reference grammar, so they cannot
+		// name a GROUP ROWS entry.
+		if identTok.Kind == token.IDENT && (isKeyword(identTok, "TIMESTAMP") || isKeyword(identTok, "VERSION")) {
+			return nil, p.errorf(p.peek().Pos, `Syntax error: Expected keyword AS but got "("`)
+		}
 		// "identifier ( ) AS GROUP ROWS"; see the second alternative of
 		// with_clause_entry in googlesql.tm.
 		p.advance() // (
@@ -11539,6 +11548,9 @@ func (p *parser) parseTablePrimaryBase() (ast.Node, error) {
 	if isKeyword(p.peek(), "LATERAL") {
 		return p.parseLateralTablePrimary()
 	}
+	if isKeyword(p.peek(), "GROUP") && isKeyword(p.peekAt(1), "ROWS") {
+		return p.parseGroupRows()
+	}
 	if p.peek().Kind == token.LPAREN {
 		if p.lparenStartsQuery() {
 			start := p.pos
@@ -11562,6 +11574,28 @@ func (p *parser) parseTablePrimaryBase() (ast.Node, error) {
 		return p.parseParenthesizedJoin()
 	}
 	return p.parseTablePathExpression()
+}
+
+// parseGroupRows parses the "GROUP ROWS [[AS] alias]" table primary; see
+// group_rows in googlesql.tm.
+func (p *parser) parseGroupRows() (ast.Node, error) {
+	groupTok := p.advance() // GROUP
+	rowsTok := p.advance()  // ROWS
+	if !p.features.Enabled(FeatureWithGroupRows) {
+		return nil, p.errorf(groupTok.Pos, "GROUP ROWS is not supported.")
+	}
+	node := &ast.GroupRows{Span: span(groupTok.Pos, rowsTok.End)}
+	if !p.atPivotOrUnpivotClauseStart() {
+		alias, err := p.parseOptionalAlias()
+		if err != nil {
+			return nil, err
+		}
+		if alias != nil {
+			node.Alias = alias
+			node.Stop = alias.End()
+		}
+	}
+	return node, nil
 }
 
 // parseLateralTablePrimary parses "LATERAL table_subquery" or "LATERAL tvf

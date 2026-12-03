@@ -148,7 +148,6 @@ d69ff196cee4 spanner table OPTIONS after PRIMARY KEY (full-text-search.search-qu
 b44f41011be9 spanner table synonyms (table-name-synonym)
 c388096005d9 spanner table synonyms (table-name-synonym)
 2797564c39f8 spanner trailing comma in OPTIONS (migrating-primary-keys)
-87cc4f015ea6 spanner vector index clauses (data-definition-language)
 988db338d407 spanner vector index clauses (data-definition-language)
 c17672af79d0 spanner vector index clauses (data-definition-language)
 31c46e52a9b5 spanner vector index clauses (graph.perform-vector-similarity-search)

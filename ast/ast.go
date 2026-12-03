@@ -1342,6 +1342,18 @@ func (n *TableSubquery) Children() []Node {
 	return append(out, n.PostfixOperators...)
 }
 
+// GroupRows is the "GROUP ROWS [[AS] alias]" table primary; see ASTGroupRows
+// in googlesql/parser/parse_tree.h.
+type GroupRows struct {
+	Span
+	Alias            *Alias `json:"alias,omitempty"`
+	PostfixOperators []Node `json:"postfix_operators,omitempty"`
+}
+
+func (n *GroupRows) Children() []Node {
+	return append(children(n.Alias), n.PostfixOperators...)
+}
+
 // TVF is a call to a table-valued function in a FROM clause, e.g.
 // "FROM tvf(arg1, arg2)"; see ASTTVF in googlesql/parser/parse_tree.h. The
 // span includes the closing parenthesis and the alias when present.

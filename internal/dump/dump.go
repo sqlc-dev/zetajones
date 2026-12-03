@@ -186,6 +186,8 @@ func nodeString(n ast.Node) string {
 		return "TablePathExpression"
 	case *ast.TableSubquery:
 		return "TableSubquery"
+	case *ast.GroupRows:
+		return "GroupRows"
 	case *ast.UnnestExpression:
 		return "UnnestExpression"
 	case *ast.ExpressionWithOptAlias:

@@ -204,8 +204,9 @@ INSERT INTO MYTABLE2 (col1) VALUES(1)
 InsertStatement [0-37]
   PathExpression [12-20]
     Identifier(MYTABLE2) [12-20]
-  ColumnList [21-27]
-    Identifier(col1) [22-26]
+  InsertColumnList [21-27]
+    InsertColumnItem [22-26]
+      Identifier(col1) [22-26]
   InsertValuesRowList [28-37]
     InsertValuesRow [34-37]
       IntLiteral(1) [35-36]
@@ -526,3 +527,14 @@ DROP VECTOR INDEX Singer_vector_index
 DropVectorIndexStatement [0-37]
   PathExpression [18-37]
     Identifier(Singer_vector_index) [18-37]
+==
+# https://docs.cloud.google.com/spanner/docs/reference/standard-sql/data-definition-language#examples_6
+ALTER VECTOR INDEX Singer_vector_index
+DROP STORED COLUMN genre
+--
+AlterIndexStatement [0-63]
+  PathExpression [19-38]
+    Identifier(Singer_vector_index) [19-38]
+  AlterActionList [39-63]
+    DropStoredColumnAction [39-63]
+      Identifier(genre) [58-63]

@@ -9,12 +9,12 @@
 
 # https://docs.cloud.google.com/spanner/docs/secondary-indexes#alter_index
 # id 11fea51e4d41: ALTER INDEX ADD/DROP STORED COLUMN (secondary-indexes)
-# execute_query: INVALID_ARGUMENT: Syntax error: Unexpected keyword STORED [at 1:36]
+# execute_query: INVALID_ARGUMENT: ALTER INDEX is not supported [at 1:7]
 ALTER INDEX AlbumsByAlbumTitle ADD STORED COLUMN MarketingBudget;
 
 # https://docs.cloud.google.com/spanner/docs/secondary-indexes#alter_index
 # id 23425be4c4f6: ALTER INDEX ADD/DROP STORED COLUMN (secondary-indexes)
-# execute_query: INVALID_ARGUMENT: Syntax error: Unexpected keyword STORED [at 1:37]
+# execute_query: INVALID_ARGUMENT: ALTER INDEX is not supported [at 1:7]
 ALTER INDEX AlbumsByAlbumTitle DROP STORED COLUMN MarketingBudget;
 
 # https://docs.cloud.google.com/spanner/docs/secondary-indexes#proto-indexing
