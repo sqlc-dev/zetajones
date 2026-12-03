@@ -1201,7 +1201,8 @@ func (p *parser) parseStatement() (ast.Statement, error) {
 	case isKeyword(tok, "CREATE"):
 		return p.parseCreateStatement()
 	case isKeyword(tok, "DEFINE"):
-		if isKeyword(p.peekAt(1), "MACRO") {
+		if isKeyword(p.peekAt(1), "MACRO") ||
+			((isKeyword(p.peekAt(1), "PUBLIC") || isKeyword(p.peekAt(1), "PRIVATE")) && isKeyword(p.peekAt(2), "MACRO")) {
 			return p.parseDefineMacroStatement()
 		}
 		return p.parseDefineTableStatement()
@@ -3580,7 +3581,10 @@ func (p *parser) parseDefineTableStatement() (ast.Statement, error) {
 func (p *parser) parseDefineMacroStatement() (ast.Statement, error) {
 	startIdx := p.pos
 	defineTok := p.advance() // DEFINE
-	p.advance()              // MACRO
+	if !isKeyword(p.peek(), "MACRO") {
+		p.advance() // PUBLIC or PRIVATE; not shown in the parse tree
+	}
+	p.advance() // MACRO
 	// Macros must be enabled; otherwise the DEFINE keyword is reported as
 	// unsupported. See ValidateMacroSupport in googlesql.tm. When macro
 	// expansion is disabled the base tokenizer never marks DEFINE as the
@@ -3602,7 +3606,7 @@ func (p *parser) parseDefineMacroStatement() (ast.Statement, error) {
 	// keyword. See IsIdentifierOrKeyword in googlesql.tm.
 	nameTok := p.peek()
 	if nameTok.Kind != token.IDENT && nameTok.Kind != token.QUOTED_IDENT {
-		return nil, p.errorf(nameTok.Pos, "Syntax error: Expected macro name but got %s", describeToken(nameTok))
+		return nil, p.errorf(nameTok.Pos, "Syntax error: Unexpected %s", describeToken(nameTok))
 	}
 	p.advance() // name
 	name := p.parseIdentifierToken(nameTok)
@@ -5907,6 +5911,15 @@ func (p *parser) parseFunctionParameters() (*ast.FunctionParameters, error) {
 func (p *parser) beginsFunctionParameter(tok token.Token) bool {
 	if isKeyword(tok, "DEFAULT") {
 		return false
+	}
+	// Other reserved keywords cannot start a parameter either, except the
+	// ones that start a type (or TABLE, a table parameter).
+	if tok.Kind == token.IDENT && (p.isReserved(tok) || token.IsReservedKeyword(tok.Image)) {
+		switch strings.ToUpper(tok.Image) {
+		case "TABLE", "ARRAY", "STRUCT", "RANGE", "INTERVAL", "ANY":
+		default:
+			return false
+		}
 	}
 	return tok.Kind == token.IDENT || tok.Kind == token.QUOTED_IDENT
 }
@@ -12041,7 +12054,24 @@ func (p *parser) parsePipeCall(pipeTok token.Token) (ast.Node, error) {
 		tvf.Alias = alias
 		tvf.Stop = alias.End()
 	}
-	return &ast.PipeCall{Span: span(pipeTok.Pos, tvf.End()), Call: tvf}, nil
+	call := &ast.PipeCall{Span: span(pipeTok.Pos, tvf.End()), Call: tvf}
+	if isKeyword(p.peek(), "PARTITION") && isKeyword(p.peekAt(1), "BY") {
+		pb, err := p.parsePartitionBy()
+		if err != nil {
+			return nil, err
+		}
+		call.PartitionBy = pb
+		call.Stop = pb.End()
+	}
+	if isKeyword(p.peek(), "ORDER") && isKeyword(p.peekAt(1), "BY") {
+		ob, err := p.parseOrderBy(false)
+		if err != nil {
+			return nil, err
+		}
+		call.OrderBy = ob
+		call.Stop = ob.End()
+	}
+	return call, nil
 }
 
 // atInputTableArgument reports whether the next two tokens are "INPUT TABLE",
@@ -12254,7 +12284,7 @@ func (p *parser) parseUnnestExpression() (*ast.UnnestExpression, error) {
 		// may follow the expression list; see unnest_expression in googlesql.tm.
 		if len(node.Expressions) > 0 && p.peekAt(1).Kind == token.LAMBDA &&
 			(p.peek().Kind == token.IDENT || p.peek().Kind == token.QUOTED_IDENT) &&
-			!p.isReserved(p.peek()) {
+			(!p.isReserved(p.peek()) || isKeyword(p.peek(), "PROTO")) {
 			name := p.parseIdentifierToken(p.advance())
 			p.advance() // consume =>
 			value, err := p.parseExpression()

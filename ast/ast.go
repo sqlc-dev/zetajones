@@ -5426,11 +5426,13 @@ func (n *PipeUnpivot) Children() []Node {
 // TVF node.
 type PipeCall struct {
 	Span
-	Call *TVF `json:"call"`
+	Call        *TVF         `json:"call"`
+	PartitionBy *PartitionBy `json:"partition_by,omitempty"`
+	OrderBy     *OrderBy     `json:"order_by,omitempty"`
 }
 
 func (n *PipeCall) Children() []Node {
-	return children(n.Call)
+	return children(n.Call, n.PartitionBy, n.OrderBy)
 }
 
 // PipeWith is a |> WITH pipe operator carrying a WITH clause; see ASTPipeWith
