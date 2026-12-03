@@ -6556,3 +6556,24 @@ type PipeAlignOperator struct {
 }
 
 func (n *PipeAlignOperator) Children() []Node { return children(n.Align) }
+
+// CreateLiveTableStatement is "CREATE [OR REPLACE] LIVE TABLE ..."; see
+// ASTCreateLiveTableStatement in googlesql/parser/parse_tree.h.
+type CreateLiveTableStatement struct {
+	Span
+	IsOrReplace      bool                  `json:"is_or_replace,omitempty"`
+	IsIfNotExists    bool                  `json:"is_if_not_exists,omitempty"`
+	Name             *PathExpression       `json:"name"`
+	TableElementList *TableElementList     `json:"table_element_list,omitempty"`
+	Collate          *Collate              `json:"collate,omitempty"`
+	PartitionBy      *PartitionBy          `json:"partition_by,omitempty"`
+	ClusterBy        *ClusterBy            `json:"cluster_by,omitempty"`
+	WithConnection   *WithConnectionClause `json:"with_connection,omitempty"`
+	Options          *OptionsList          `json:"options,omitempty"`
+	Query            *Query                `json:"query,omitempty"`
+}
+
+func (n *CreateLiveTableStatement) statementNode() {}
+func (n *CreateLiveTableStatement) Children() []Node {
+	return children(n.Name, n.TableElementList, n.Collate, n.PartitionBy, n.ClusterBy, n.WithConnection, n.Options, n.Query)
+}

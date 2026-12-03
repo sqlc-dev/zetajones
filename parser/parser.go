@@ -2978,6 +2978,7 @@ func (p *parser) parseCreateStatement() (ast.Statement, error) {
 		return p.parseCreateIndexStatement(createTok, isOrReplace)
 	}
 	var scope string
+	scopeTok := p.peek()
 	switch {
 	case isKeyword(p.peek(), "TEMP"), isKeyword(p.peek(), "TEMPORARY"):
 		p.advance()
@@ -3000,6 +3001,14 @@ func (p *parser) parseCreateStatement() (ast.Statement, error) {
 	// TABLE keyword rather than dispatching to the general object-type handlers.
 	if p.inPipeCreateTable && !isKeyword(p.peek(), "TABLE") {
 		return nil, p.errorf(p.peek().Pos, "Syntax error: Expected keyword TABLE but got %s", describeToken(p.peek()))
+	}
+	// CREATE [OR REPLACE] LIVE TABLE ...; see create_live_table_statement in
+	// googlesql.tm. A scope modifier is a dedicated error at the modifier.
+	if isKeyword(p.peek(), "LIVE") && isKeyword(p.peekAt(1), "TABLE") {
+		if scope != "" {
+			return nil, p.errorf(scopeTok.Pos, "Syntax error: TEMP, TEMPORARY, PUBLIC, or PRIVATE modifiers are not supported for LIVE TABLE")
+		}
+		return p.parseCreateLiveTableStatement(createTok, isOrReplace)
 	}
 	// CREATE DATABASE <name> [OPTIONS(...)]; see create_database_statement in
 	// googlesql.tm. A database takes no OR REPLACE, scope, or IF NOT EXISTS
@@ -3288,6 +3297,91 @@ func (p *parser) parseCreateStatement() (ast.Statement, error) {
 		// The statement covers all consumed tokens, which can exceed the
 		// query node's end: a parenthesized query keeps the location of the
 		// query inside the parentheses.
+		stmt.Stop = p.prevEnd()
+	}
+	return stmt, nil
+}
+
+// parseCreateLiveTableStatement parses the tail of "CREATE [OR REPLACE] LIVE
+// TABLE [IF NOT EXISTS] name [(elements)] [DEFAULT COLLATE c] [PARTITION BY
+// ...] [CLUSTER BY ...] [WITH CONNECTION c] [OPTIONS(...)] [AS query]"; see
+// create_live_table_statement in googlesql.tm. LIVE TABLE are the next tokens.
+func (p *parser) parseCreateLiveTableStatement(createTok token.Token, isOrReplace bool) (ast.Statement, error) {
+	p.advance() // LIVE
+	p.advance() // TABLE
+	stmt := &ast.CreateLiveTableStatement{Span: span(createTok.Pos, 0), IsOrReplace: isOrReplace}
+	if isKeyword(p.peek(), "IF") && isKeyword(p.peekAt(1), "NOT") && isKeyword(p.peekAt(2), "EXISTS") {
+		p.advance()
+		p.advance()
+		p.advance()
+		stmt.IsIfNotExists = true
+	}
+	name, err := p.parseMaybeDashedPathExpression()
+	if err != nil {
+		return nil, err
+	}
+	stmt.Name = name
+	stmt.Stop = name.End()
+	if p.peek().Kind == token.LPAREN {
+		tel, err := p.parseTableElementList()
+		if err != nil {
+			return nil, err
+		}
+		stmt.TableElementList = tel
+		stmt.Stop = tel.End()
+	}
+	if isKeyword(p.peek(), "DEFAULT") {
+		p.advance() // DEFAULT
+		if !isKeyword(p.peek(), "COLLATE") {
+			return nil, p.errorf(p.peek().Pos, "Syntax error: Expected keyword COLLATE but got %s", describeToken(p.peek()))
+		}
+		collate, err := p.parseCollate()
+		if err != nil {
+			return nil, err
+		}
+		stmt.Collate = collate
+		stmt.Stop = collate.End()
+	}
+	if isKeyword(p.peek(), "PARTITION") {
+		pb, err := p.parsePartitionByNoHint()
+		if err != nil {
+			return nil, err
+		}
+		stmt.PartitionBy = pb
+		stmt.Stop = pb.End()
+	}
+	if isKeyword(p.peek(), "CLUSTER") {
+		cb, err := p.parseClusterBy()
+		if err != nil {
+			return nil, err
+		}
+		stmt.ClusterBy = cb
+		stmt.Stop = cb.End()
+	}
+	if isKeyword(p.peek(), "WITH") {
+		wc, err := p.parseWithConnectionClause()
+		if err != nil {
+			return nil, err
+		}
+		stmt.WithConnection = wc
+		stmt.Stop = wc.End()
+	}
+	if isKeyword(p.peek(), "OPTIONS") {
+		p.advance()
+		opts, err := p.parseOptionsList()
+		if err != nil {
+			return nil, err
+		}
+		stmt.Options = opts
+		stmt.Stop = opts.End()
+	}
+	if isKeyword(p.peek(), "AS") {
+		p.advance()
+		query, err := p.parseQueryAfterAs()
+		if err != nil {
+			return nil, err
+		}
+		stmt.Query = query
 		stmt.Stop = p.prevEnd()
 	}
 	return stmt, nil
@@ -6760,6 +6854,10 @@ func (p *parser) parseDropStatement() (ast.Statement, error) {
 		objectKind = "EXTERNAL SCHEMA"
 	case isKeyword(kindTok, "AGGREGATE") && isKeyword(second, "FUNCTION"):
 		return nil, p.errorf(kindTok.Pos, "DROP AGGREGATE FUNCTION is not supported, use DROP FUNCTION")
+	case isKeyword(kindTok, "LIVE") && isKeyword(second, "TABLE"):
+		consumeSecond()
+		objectKind = "LIVE TABLE"
+		dashedName = true
 	case isKeyword(kindTok, "MATERIALIZED") && isKeyword(second, "VIEW"):
 		consumeSecond()
 		nodeName = "DropMaterializedViewStatement"

@@ -1005,6 +1005,18 @@ func nodeString(n ast.Node) string {
 			return fmt.Sprintf("ExpressionSubquery(modifier=%s)", t.Modifier)
 		}
 		return "ExpressionSubquery"
+	case *ast.CreateLiveTableStatement:
+		var mods []string
+		if t.IsOrReplace {
+			mods = append(mods, "is_or_replace")
+		}
+		if t.IsIfNotExists {
+			mods = append(mods, "is_if_not_exists")
+		}
+		if len(mods) == 0 {
+			return "CreateLiveTableStatement"
+		}
+		return fmt.Sprintf("CreateLiveTableStatement(%s)", strings.Join(mods, ", "))
 	case *ast.CreateTableStatement:
 		var mods []string
 		switch t.Scope {
