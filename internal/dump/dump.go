@@ -198,6 +198,37 @@ func nodeString(n ast.Node) string {
 		return "AtVersionClause"
 	case *ast.WithTimestamp:
 		return "WithTimestamp"
+	case *ast.GqlInsert:
+		return "GqlInsert"
+	case *ast.GraphInsertPathPattern:
+		return "GraphInsertPathPattern"
+	case *ast.GraphInsertNodePattern:
+		return "GraphInsertNodePattern"
+	case *ast.GraphInsertEdgePattern:
+		return "GraphInsertEdgePattern"
+	case *ast.GraphInsertElementPatternFiller:
+		return "GraphInsertElementPatternFiller"
+	case *ast.GqlSet:
+		return "GqlSet"
+	case *ast.GqlSetPropertyItem:
+		return "GqlSetPropertyItem"
+	case *ast.GqlSetAllPropertiesItem:
+		return "GqlSetAllPropertiesItem"
+	case *ast.GqlSetLabelItem:
+		return "GqlSetLabelItem"
+	case *ast.GqlRemove:
+		return "GqlRemove"
+	case *ast.GqlRemovePropertyItem:
+		return "GqlRemovePropertyItem"
+	case *ast.GqlRemoveLabelItem:
+		return "GqlRemoveLabelItem"
+	case *ast.GqlDelete:
+		if t.IsDetach {
+			return "GqlDelete(DETACH)"
+		}
+		return "GqlDelete(NODETACH)"
+	case *ast.GqlDeleteItem:
+		return "GqlDeleteItem"
 	case *ast.AlignOperator:
 		return "AlignOperator"
 	case *ast.AlignWithinClause:

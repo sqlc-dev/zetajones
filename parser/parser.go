@@ -754,6 +754,9 @@ type parser struct {
 	// reserveGraphTable makes GRAPH_TABLE a reserved keyword and enables the
 	// GRAPH_TABLE(...) table expression; see Options.ReserveGraphTable.
 	reserveGraphTable bool
+	// lastGraphOpWasDml records whether the last parsed graph linear
+	// operation ended in a DML operator.
+	lastGraphOpWasDml bool
 	// extents records the full token extent of expressions that were
 	// parenthesized. In ZetaSQL's parse tree a parenthesized expression
 	// keeps the location of the inner expression, but any enclosing

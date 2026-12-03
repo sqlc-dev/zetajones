@@ -6589,3 +6589,141 @@ type IndexAutoColumns struct {
 }
 
 func (n *IndexAutoColumns) Children() []Node { return nil }
+
+// GqlInsert is a graph "INSERT path_pattern, ..." DML operator; see
+// ASTGqlInsert in googlesql/parser/parse_tree.h.
+type GqlInsert struct {
+	Span
+	Patterns []*GraphInsertPathPattern `json:"patterns"`
+}
+
+func (n *GqlInsert) Children() []Node {
+	out := make([]Node, 0, len(n.Patterns))
+	for _, p := range n.Patterns {
+		out = append(out, p)
+	}
+	return out
+}
+
+// GraphInsertPathPattern is an alternating sequence of insert node and edge
+// patterns; see ASTGraphInsertPathPattern.
+type GraphInsertPathPattern struct {
+	Span
+	Elements []Node `json:"elements"`
+}
+
+func (n *GraphInsertPathPattern) Children() []Node { return n.Elements }
+
+// GraphInsertNodePattern is "( filler )" in a graph INSERT.
+type GraphInsertNodePattern struct {
+	Span
+	Filler *GraphInsertElementPatternFiller `json:"filler"`
+}
+
+func (n *GraphInsertNodePattern) Children() []Node { return children(n.Filler) }
+
+// GraphInsertEdgePattern is "-[ filler ]->" or "<-[ filler ]-" in a graph
+// INSERT. Orientation is "LEFT" or "RIGHT".
+type GraphInsertEdgePattern struct {
+	Span
+	Filler      *GraphInsertElementPatternFiller `json:"filler"`
+	Orientation string                           `json:"orientation"`
+}
+
+func (n *GraphInsertEdgePattern) Children() []Node { return children(n.Filler) }
+
+// GraphInsertElementPatternFiller is "[name] [IS label] [{props}]"; see
+// ASTGraphInsertElementPatternFiller.
+type GraphInsertElementPatternFiller struct {
+	Span
+	Name     *Identifier                 `json:"name,omitempty"`
+	Label    *GraphLabelFilter           `json:"label,omitempty"`
+	PropSpec *GraphPropertySpecification `json:"prop_spec,omitempty"`
+}
+
+func (n *GraphInsertElementPatternFiller) Children() []Node {
+	return children(n.Name, n.Label, n.PropSpec)
+}
+
+// GqlSet is a graph "SET item, ..." DML operator; see ASTGqlSet.
+type GqlSet struct {
+	Span
+	Items []Node `json:"items"`
+}
+
+func (n *GqlSet) Children() []Node { return n.Items }
+
+// GqlSetPropertyItem is "path = expression" in a graph SET.
+type GqlSetPropertyItem struct {
+	Span
+	Path  *PathExpression `json:"path"`
+	Value Node            `json:"value"`
+}
+
+func (n *GqlSetPropertyItem) Children() []Node { return children(n.Path, n.Value) }
+
+// GqlSetAllPropertiesItem is "elem = {props}" (or "elem = {}") in a graph SET.
+type GqlSetAllPropertiesItem struct {
+	Span
+	Element  *Identifier                 `json:"element"`
+	PropSpec *GraphPropertySpecification `json:"prop_spec,omitempty"`
+}
+
+func (n *GqlSetAllPropertiesItem) Children() []Node { return children(n.Element, n.PropSpec) }
+
+// GqlSetLabelItem is "elem IS label" (or "elem : label") in a graph SET.
+type GqlSetLabelItem struct {
+	Span
+	Element *Identifier `json:"element"`
+	Label   *Identifier `json:"label"`
+}
+
+func (n *GqlSetLabelItem) Children() []Node { return children(n.Element, n.Label) }
+
+// GqlRemove is a graph "REMOVE item, ..." DML operator; see ASTGqlRemove.
+type GqlRemove struct {
+	Span
+	Items []Node `json:"items"`
+}
+
+func (n *GqlRemove) Children() []Node { return n.Items }
+
+// GqlRemovePropertyItem is a property path in a graph REMOVE.
+type GqlRemovePropertyItem struct {
+	Span
+	Path *PathExpression `json:"path"`
+}
+
+func (n *GqlRemovePropertyItem) Children() []Node { return children(n.Path) }
+
+// GqlRemoveLabelItem is "elem IS label" in a graph REMOVE.
+type GqlRemoveLabelItem struct {
+	Span
+	Element *Identifier `json:"element"`
+	Label   *Identifier `json:"label"`
+}
+
+func (n *GqlRemoveLabelItem) Children() []Node { return children(n.Element, n.Label) }
+
+// GqlDelete is a graph "[DETACH|NODETACH] DELETE elem, ..." DML operator.
+type GqlDelete struct {
+	Span
+	Items    []*GqlDeleteItem `json:"items"`
+	IsDetach bool             `json:"is_detach,omitempty"`
+}
+
+func (n *GqlDelete) Children() []Node {
+	out := make([]Node, 0, len(n.Items))
+	for _, it := range n.Items {
+		out = append(out, it)
+	}
+	return out
+}
+
+// GqlDeleteItem is one element name in a graph DELETE.
+type GqlDeleteItem struct {
+	Span
+	Element *Identifier `json:"element"`
+}
+
+func (n *GqlDeleteItem) Children() []Node { return children(n.Element) }

@@ -177,7 +177,9 @@ func (p *parser) parseGraphCompositeQueryBlock(firstOps []ast.Node) (ast.Node, e
 	if err != nil {
 		return nil, err
 	}
-	if !p.atSetOpMetadataStart() {
+	// A DML linear operation is a whole statement block; it cannot be a set
+	// operation input. See graph_statement_block in googlesql.tm.
+	if p.lastGraphOpWasDml || !p.atSetOpMetadataStart() {
 		return left, nil
 	}
 
@@ -189,7 +191,7 @@ func (p *parser) parseGraphCompositeQueryBlock(firstOps []ast.Node) (ast.Node, e
 			return nil, err
 		}
 		metas = append(metas, md)
-		right, err := p.parseGraphLinearQueryOperation(nil)
+		right, err := p.parseGraphLinearOperation(nil, false)
 		if err != nil {
 			return nil, err
 		}
@@ -262,17 +264,42 @@ func (p *parser) parseGraphSetOperationMetadata() (*ast.SetOperationMetadata, er
 // terminated by a mandatory RETURN, wrapping them in a GqlOperatorList; see
 // graph_linear_query_operation in googlesql.tm.
 func (p *parser) parseGraphLinearQueryOperation(firstOps []ast.Node) (*ast.GqlOperatorList, error) {
+	return p.parseGraphLinearOperation(firstOps, true)
+}
+
+// parseGraphLinearOperation is parseGraphLinearQueryOperation; allowDml
+// permits a graph_dml_linear_operation (not allowed as a set operation
+// input).
+func (p *parser) parseGraphLinearOperation(firstOps []ast.Node, allowDml bool) (*ast.GqlOperatorList, error) {
 	rawOps := append([]ast.Node(nil), firstOps...)
 	for !isKeyword(p.peek(), "RETURN") {
-		if !p.startsGraphLinearOp() {
-			// At the very start of a linear query operation (nothing parsed
-			// yet), an unexpected token yields the generic "Unexpected" error
-			// because many operators could begin here; once at least one
-			// operator has been parsed, only RETURN can complete the operation.
-			if len(rawOps) == 0 {
-				return nil, p.errorf(p.peek().Pos, "Syntax error: Unexpected %s", describeToken(p.peek()))
+		// A DML operator ends the linear operation, optionally followed by
+		// RETURN; see graph_dml_linear_operation in googlesql.tm.
+		if allowDml && p.atGraphDmlOperator() {
+			ops := combineGraphLinearOps(rawOps)
+			dml, err := p.parseGraphDmlOperator()
+			if err != nil {
+				return nil, err
 			}
-			return nil, p.errorf(p.peek().Pos, "Syntax error: Expected keyword RETURN but got %s", describeToken(p.peek()))
+			ops = append(ops, dml)
+			if isKeyword(p.peek(), "RETURN") {
+				ret, err := p.parseGqlReturn()
+				if err != nil {
+					return nil, err
+				}
+				ops = append(ops, ret)
+			}
+			p.lastGraphOpWasDml = true
+			return &ast.GqlOperatorList{Span: span(ops[0].Pos(), ops[len(ops)-1].End()), Operators: ops}, nil
+		}
+		if !p.startsGraphLinearOp() {
+			// RETURN or any DML operator could follow, so an unexpected token
+			// yields the generic "Unexpected" error. A set operation input
+			// must end with RETURN.
+			if !allowDml && len(rawOps) > 0 {
+				return nil, p.errorf(p.peek().Pos, "Syntax error: Expected keyword RETURN but got %s", describeToken(p.peek()))
+			}
+			return nil, p.errorf(p.peek().Pos, "Syntax error: Unexpected %s", describeToken(p.peek()))
 		}
 		op, err := p.parseGraphLinearOp()
 		if err != nil {
@@ -280,6 +307,7 @@ func (p *parser) parseGraphLinearQueryOperation(firstOps []ast.Node) (*ast.GqlOp
 		}
 		rawOps = append(rawOps, op)
 	}
+	p.lastGraphOpWasDml = false
 	ops := combineGraphLinearOps(rawOps)
 	ret, err := p.parseGqlReturn()
 	if err != nil {
