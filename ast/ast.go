@@ -2704,11 +2704,12 @@ func (n *StatementWithPipeOperators) Children() []Node {
 // PipeLog is a |> LOG pipe operator with an optional subpipeline.
 type PipeLog struct {
 	Span
+	Hint        *Hint        `json:"hint,omitempty"`
 	Subpipeline *Subpipeline `json:"subpipeline,omitempty"`
 }
 
 func (n *PipeLog) Children() []Node {
-	return children(n.Subpipeline)
+	return children(n.Hint, n.Subpipeline)
 }
 
 // PipeSelect is a |> SELECT pipe operator. The select list is represented

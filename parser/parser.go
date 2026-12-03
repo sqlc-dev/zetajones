@@ -10034,6 +10034,14 @@ func (p *parser) parsePipeOperator() (ast.Node, error) {
 	case isKeyword(tok, "LOG"):
 		logTok := p.advance()
 		node := &ast.PipeLog{Span: span(pipeTok.Pos, logTok.End)}
+		hint, err := p.parseOptionalHint()
+		if err != nil {
+			return nil, err
+		}
+		if hint != nil {
+			node.Hint = hint
+			node.Stop = hint.End()
+		}
 		if p.peek().Kind == token.LPAREN {
 			sub, err := p.parseSubpipeline()
 			if err != nil {

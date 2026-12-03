@@ -232,9 +232,29 @@ func splitAlternationGroups(sql string) (literals []string, groups [][]string, o
 		}
 		literals = append(literals, rest[:open])
 		inner := rest[open+2 : open+2+close]
-		groups = append(groups, strings.Split(inner, "|"))
+		groups = append(groups, splitAlternatives(inner))
 		rest = rest[open+2+close+2:]
 	}
+}
+
+// splitAlternatives splits a group's contents on "|", where "\|" stands for
+// a literal "|" inside an alternative (e.g. "{{|(\|> WHERE true)}}").
+func splitAlternatives(inner string) []string {
+	var out []string
+	var cur strings.Builder
+	for i := 0; i < len(inner); i++ {
+		switch {
+		case inner[i] == '\\' && i+1 < len(inner) && inner[i+1] == '|':
+			cur.WriteByte('|')
+			i++
+		case inner[i] == '|':
+			out = append(out, cur.String())
+			cur.Reset()
+		default:
+			cur.WriteByte(inner[i])
+		}
+	}
+	return append(out, cur.String())
 }
 
 // alternationLabel builds the driver's label for a combination: the chosen
