@@ -66,7 +66,7 @@ func (p *parser) parseGraphTableQuery() (ast.Node, error) {
 	}
 
 	var op ast.Node
-	var shape *ast.SelectList
+	var shape *ast.Select
 	isBlock := false
 	if isKeyword(p.peek(), "MATCH") {
 		// Could be the single-match COLUMNS form or the first operator of a
@@ -126,8 +126,8 @@ func (p *parser) parseGraphTableQuery() (ast.Node, error) {
 // parseGraphShapeClause parses "COLUMNS ( select_list )"; see
 // graph_shape_clause in googlesql.tm. It returns the select list node with its
 // own location (excluding the COLUMNS keyword and parentheses).
-func (p *parser) parseGraphShapeClause() (*ast.SelectList, error) {
-	p.advance() // COLUMNS
+func (p *parser) parseGraphShapeClause() (*ast.Select, error) {
+	colTok := p.advance() // COLUMNS
 	if p.peek().Kind != token.LPAREN {
 		return nil, p.errorf(p.peek().Pos, `Syntax error: Expected "(" but got %s`, describeToken(p.peek()))
 	}
@@ -139,8 +139,10 @@ func (p *parser) parseGraphShapeClause() (*ast.SelectList, error) {
 	if p.peek().Kind != token.RPAREN {
 		return nil, p.errorf(p.peek().Pos, `Syntax error: Expected ")" but got %s`, describeToken(p.peek()))
 	}
-	p.advance() // )
-	return list, nil
+	rparen := p.advance() // )
+	// graph_shape_clause wraps the select list in a Select spanning
+	// "COLUMNS ( ... )"; see googlesql.tm.
+	return &ast.Select{Span: span(colTok.Pos, rparen.End), SelectList: list}, nil
 }
 
 // parseGraphOperationBlock parses one or more NEXT-separated linear query

@@ -5684,7 +5684,7 @@ type GraphTableQuery struct {
 	Span
 	Graph            *PathExpression `json:"graph"`
 	Op               Node            `json:"op"`
-	Shape            *SelectList     `json:"shape,omitempty"`
+	Shape            *Select         `json:"shape,omitempty"`
 	Alias            *Alias          `json:"alias,omitempty"`
 	PostfixOperators []Node          `json:"postfix_operators,omitempty"`
 }
