@@ -1342,6 +1342,20 @@ func (n *TableSubquery) Children() []Node {
 	return append(out, n.PostfixOperators...)
 }
 
+// InferredTypeColumnSchema is the schema of a column definition without a
+// type: an optional generated clause, attributes and options; see
+// ASTInferredTypeColumnSchema in googlesql/parser/parse_tree.h.
+type InferredTypeColumnSchema struct {
+	Span
+	Generated  Node                 `json:"generated,omitempty"`
+	Attributes *ColumnAttributeList `json:"attributes,omitempty"`
+	Options    *OptionsList         `json:"options,omitempty"`
+}
+
+func (n *InferredTypeColumnSchema) Children() []Node {
+	return children(n.Generated, n.Attributes, n.Options)
+}
+
 // GroupRows is the "GROUP ROWS [[AS] alias]" table primary; see ASTGroupRows
 // in googlesql/parser/parse_tree.h.
 type GroupRows struct {
@@ -3253,6 +3267,8 @@ func (n *DropSubEntityAction) Children() []Node {
 // ASTCreateEntityStatement in googlesql/parser/parse_tree.h.
 type CreateEntityStatement struct {
 	Span
+	// Scope is "", "TEMP", "PUBLIC" or "PRIVATE".
+	Scope         string          `json:"scope,omitempty"`
 	IsOrReplace   bool            `json:"is_or_replace,omitempty"`
 	IsIfNotExists bool            `json:"is_if_not_exists,omitempty"`
 	Type          *Identifier     `json:"type"`

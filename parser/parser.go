@@ -203,6 +203,10 @@ type Feature string
 // clauses (FEATURE_WITH_GROUP_ROWS).
 const FeatureWithGroupRows Feature = "WITH_GROUP_ROWS"
 
+// FeatureOptionsFromStruct gates "FROM <struct_expression>" entries in
+// OPTIONS lists (FEATURE_OPTIONS_FROM_STRUCT).
+const FeatureOptionsFromStruct Feature = "OPTIONS_FROM_STRUCT"
+
 // FeaturePipes gates pipe query syntax (FEATURE_PIPES).
 const FeaturePipes Feature = "PIPES"
 
@@ -326,6 +330,7 @@ const FeatureSpannerDDL Feature = "SPANNER_DDL"
 // language_feature_options annotations in googlesql/public/options.proto.
 var featureInMaximum = map[Feature]bool{
 	FeatureWithGroupRows:                        false, // in_development
+	FeatureOptionsFromStruct:                    false, // in_development
 	FeaturePipes:                                true,
 	FeatureAllowConsecutiveOn:                   true,
 	FeatureIsDistinct:                           true,
@@ -1811,6 +1816,11 @@ func (p *parser) parseDeleteStatement() (ast.Statement, error) {
 		if err != nil {
 			return nil, err
 		}
+		// A dangling join condition here can only continue a join, which the
+		// reference reports as a missing JOIN (unlike in a SELECT's FROM).
+		if tok := p.peek(); isKeyword(tok, "ON") || isKeyword(tok, "USING") {
+			return nil, p.errorf(tok.Pos, "Syntax error: Expected keyword JOIN but got %s", describeToken(tok))
+		}
 		table, err := p.transformJoinExpression(contents)
 		if err != nil {
 			return nil, err
@@ -2238,6 +2248,11 @@ func (p *parser) parseInsertValuesRowList() (*ast.InsertValuesRowList, error) {
 		row := &ast.InsertValuesRow{Span: span(lparen.Pos, 0)}
 		for {
 			var value ast.Node
+			// A VALUES row holds expressions, so TABLE cannot start a TABLE
+			// clause there without its own parentheses.
+			if isKeyword(p.peek(), "TABLE") && p.peekAt(1).Kind == token.STRING {
+				return nil, p.errorf(p.peek().Pos, "Syntax error: Unexpected keyword TABLE")
+			}
 			if isKeyword(p.peek(), "DEFAULT") {
 				def := p.advance()
 				value = &ast.DefaultLiteral{Span: span(def.Pos, def.End)}
@@ -3151,8 +3166,8 @@ func (p *parser) parseCreateStatement() (ast.Statement, error) {
 	// identifier or the PROJECT keyword, and takes no scope modifier. When the
 	// type is in the supported set the statement parses; otherwise it reports
 	// "<type> is not a supported object type".
-	if scope == "" && isGenericEntityTypeToken(p.peek()) {
-		return p.parseCreateEntityStatement(createTok, isOrReplace)
+	if isGenericEntityTypeToken(p.peek()) {
+		return p.parseCreateEntityStatement(createTok, isOrReplace, scope)
 	}
 	// No recognized object-type keyword follows. Anything that is not TABLE is
 	// simply unexpected here.
@@ -3866,6 +3881,13 @@ func (p *parser) parseColumnDefinition() (*ast.ColumnDefinition, error) {
 	if err != nil {
 		return nil, err
 	}
+	if p.atInferredTypeColumnSchema() {
+		schema, err := p.parseInferredTypeColumnSchema(name.End())
+		if err != nil {
+			return nil, err
+		}
+		return &ast.ColumnDefinition{Span: span(name.Pos(), schema.End()), Name: name, Schema: schema}, nil
+	}
 	schema, err := p.parseTableColumnSchema()
 	if err != nil {
 		return nil, err
@@ -3889,6 +3911,53 @@ func (p *parser) parseColumnDefinition() (*ast.ColumnDefinition, error) {
 		}
 	}
 	return &ast.ColumnDefinition{Span: span(name.Pos(), schema.End()), Name: name, Schema: schema}, nil
+}
+
+// atInferredTypeColumnSchema reports whether a column definition's name is
+// followed by something other than a type: the end of the definition, a
+// generated column clause, column attributes or OPTIONS. The column's type
+// is then inferred; see inferred_type_column_schema in googlesql.tm.
+func (p *parser) atInferredTypeColumnSchema() bool {
+	tok := p.peek()
+	switch tok.Kind {
+	case token.COMMA, token.RPAREN, token.SEMICOLON, token.EOF:
+		return true
+	}
+	return isKeyword(tok, "AS") || isKeyword(tok, "GENERATED") || isKeyword(tok, "HIDDEN") ||
+		(isKeyword(tok, "NOT") && isKeyword(p.peekAt(1), "NULL")) ||
+		(isKeyword(tok, "PRIMARY") && isKeyword(p.peekAt(1), "KEY")) ||
+		(isKeyword(tok, "OPTIONS") && p.peekAt(1).Kind == token.LPAREN)
+}
+
+// parseInferredTypeColumnSchema parses "[generated_column_info]
+// [column_attributes] [OPTIONS (...)]" for a column without a type. The
+// node starts at the generated clause when present, and otherwise at nameEnd
+// (it is empty there when nothing follows the name).
+func (p *parser) parseInferredTypeColumnSchema(nameEnd int) (*ast.InferredTypeColumnSchema, error) {
+	schema := &ast.InferredTypeColumnSchema{Span: span(nameEnd, nameEnd)}
+	if isKeyword(p.peek(), "AS") || isKeyword(p.peek(), "GENERATED") {
+		start := p.peek().Pos
+		info, end, err := p.parseOptColumnInfo()
+		if err != nil {
+			return nil, err
+		}
+		schema.Generated = info
+		schema.Start, schema.Stop = start, end
+	}
+	if attrs := p.tryParseColumnAttributes(); attrs != nil {
+		schema.Attributes = attrs
+		schema.Stop = attrs.End()
+	}
+	if isKeyword(p.peek(), "OPTIONS") {
+		p.advance() // OPTIONS
+		opts, err := p.parseOptionsList()
+		if err != nil {
+			return nil, err
+		}
+		schema.Options = opts
+		schema.Stop = opts.End()
+	}
+	return schema, nil
 }
 
 // parseTableColumnSchema parses a table_column_schema: "column_schema_inner
@@ -6653,6 +6722,11 @@ func (p *parser) parseForInStatement() (ast.Statement, error) {
 	if p.peek().Kind != token.LPAREN {
 		return nil, p.errorf(p.peek().Pos, "Syntax error: Expected %s but got %s", `"("`, describeToken(p.peek()))
 	}
+	// "( TABLE 'literal' )" is not a TABLE clause here; see
+	// string_literal_table_references.test.
+	if isKeyword(p.peekAt(1), "TABLE") && p.peekAt(2).Kind == token.STRING {
+		return nil, p.errorf(p.peekAt(1).Pos, "Syntax error: Unexpected keyword TABLE")
+	}
 	query, _, err := p.parseParenthesizedQuery()
 	if err != nil {
 		return nil, err
@@ -8935,7 +9009,7 @@ func (p *parser) parseOptionsList() (*ast.OptionsList, error) {
 		// An options entry must begin with an identifier (the option name). If
 		// it cannot, the list can only be closed, so the reference reports the
 		// missing ")"; see options_list in googlesql.tm.
-		if !optionsNameOK(p.peek()) {
+		if !optionsNameOK(p.peek()) && !isKeyword(p.peek(), "FROM") {
 			return nil, p.errorf(p.peek().Pos, `Syntax error: Expected ")" but got %s`, describeToken(p.peek()))
 		}
 		for {
@@ -8965,6 +9039,19 @@ func (p *parser) parseOptionsList() (*ast.OptionsList, error) {
 // parseOptionsEntry parses "identifier (=|+=|-=) expression".
 func (p *parser) parseOptionsEntry() (*ast.OptionsEntry, error) {
 	tok := p.peek()
+	// "FROM <struct_expression>" copies the fields of a struct as options;
+	// see options_entry in googlesql.tm.
+	if isKeyword(tok, "FROM") {
+		if !p.features.Enabled(FeatureOptionsFromStruct) {
+			return nil, p.errorf(tok.Pos, "Syntax error: OPTIONS (FROM <struct_expression>) is not supported")
+		}
+		p.advance() // FROM
+		value, err := p.parseExpression()
+		if err != nil {
+			return nil, err
+		}
+		return &ast.OptionsEntry{Span: span(tok.Pos, value.End()), Value: value}, nil
+	}
 	if !optionsNameOK(tok) {
 		return nil, p.errorf(tok.Pos, "Syntax error: Unexpected %s", describeToken(tok))
 	}
@@ -9293,7 +9380,7 @@ func (p *parser) parseWithClauseEntry() (*ast.WithClauseEntry, error) {
 	if !isKeyword(p.peek(), "AS") {
 		// Both "identifier ( ) AS GROUP ROWS" and "identifier AS ( query )"
 		// are possible here; see with_clause_entry in googlesql.tm.
-		return nil, p.errorf(p.peek().Pos, `Syntax error: Expected "(" or keyword AS but got %s`, describeToken(p.peek()))
+		return nil, p.errorf(p.peek().Pos, `Syntax error: Expected "(" but got %s`, describeToken(p.peek()))
 	}
 	p.advance() // AS
 	lparen := p.peek()
@@ -9740,7 +9827,7 @@ func (p *parser) parseIdentifierOrUnpackListParens() (*ast.ExpressionList, error
 		}
 		p.advance()
 	}
-	rparen, err := p.expect(token.RPAREN, `")" or ","`)
+	rparen, err := p.expect(token.RPAREN, `")"`)
 	if err != nil {
 		return nil, err
 	}
@@ -10705,14 +10792,14 @@ func isGenericEntityTypeToken(tok token.Token) bool {
 // [IF NOT EXISTS] path_expression [OPTIONS(...)] [AS generic_entity_body]";
 // see create_entity_statement in googlesql.tm. The entity type is the next
 // token.
-func (p *parser) parseCreateEntityStatement(createTok token.Token, isOrReplace bool) (ast.Statement, error) {
+func (p *parser) parseCreateEntityStatement(createTok token.Token, isOrReplace bool, scope string) (ast.Statement, error) {
 	typeTok := p.advance() // entity type
 	if !p.entityTypes[strings.ToUpper(typeTok.Image)] {
 		// No "Syntax error: " prefix; see generic_entity_type in googlesql.tm.
 		return nil, p.errorf(typeTok.Pos, "%s is not a supported object type", typeTok.Image)
 	}
 	entType := p.parseIdentifierToken(typeTok)
-	stmt := &ast.CreateEntityStatement{Span: span(createTok.Pos, typeTok.End), IsOrReplace: isOrReplace, Type: entType}
+	stmt := &ast.CreateEntityStatement{Span: span(createTok.Pos, typeTok.End), Scope: scope, IsOrReplace: isOrReplace, Type: entType}
 	ifne, err := p.parseOptIfNotExists()
 	if err != nil {
 		return nil, err
@@ -14224,7 +14311,7 @@ func (p *parser) parsePrimary() (ast.Node, error) {
 			// array_constructor and array_constructor_prefix_no_expressions in
 			// googlesql.tm.
 			p.advance() // ARRAY
-			return nil, p.errorf(p.peek().Pos, `Syntax error: Expected "<" but got %s`, describeToken(p.peek()))
+			return nil, p.errorf(p.peek().Pos, `Syntax error: Expected "(" or "<" or "[" or "{" but got %s`, describeToken(p.peek()))
 		case isKeyword(tok, "VALUE") && p.features.Enabled(FeatureSQLGraph) &&
 			(p.peekAt(1).Kind == token.LBRACE || p.peekAt(1).Kind == token.ATSIGN):
 			// "VALUE hint? { graph subquery }"; see the VALUE

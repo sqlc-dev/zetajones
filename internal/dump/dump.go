@@ -188,6 +188,8 @@ func nodeString(n ast.Node) string {
 		return "TableSubquery"
 	case *ast.GroupRows:
 		return "GroupRows"
+	case *ast.InferredTypeColumnSchema:
+		return "InferredTypeColumnSchema"
 	case *ast.UnnestExpression:
 		return "UnnestExpression"
 	case *ast.ExpressionWithOptAlias:
@@ -1101,6 +1103,14 @@ func nodeString(n ast.Node) string {
 		return fmt.Sprintf("CreateExternalTableStatement(%s)", strings.Join(mods, ", "))
 	case *ast.CreateEntityStatement:
 		var mods []string
+		switch t.Scope {
+		case "PRIVATE":
+			mods = append(mods, "is_private")
+		case "PUBLIC":
+			mods = append(mods, "is_public")
+		case "TEMP":
+			mods = append(mods, "is_temp")
+		}
 		if t.IsOrReplace {
 			mods = append(mods, "is_or_replace")
 		}

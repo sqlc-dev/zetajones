@@ -50,14 +50,23 @@ func (p *parser) parsePostfixTableOperators(node ast.Node) (ast.Node, error) {
 			// A PIVOT/UNPIVOT clause and FOR SYSTEM TIME AS OF cannot be
 			// combined on a table path expression; see table_path_expression
 			// in googlesql.tm.
-			if _, ok := node.(*ast.TablePathExpression); ok &&
-				isKeyword(p.peek(), "FOR") &&
-				(isKeyword(p.peekAt(1), "SYSTEM") || isKeyword(p.peekAt(1), "SYSTEM_TIME")) {
-				kind := "PIVOT"
-				if _, ok := clause.(*ast.UnpivotClause); ok {
-					kind = "UNPIVOT"
+			if _, ok := node.(*ast.TablePathExpression); ok && isKeyword(p.peek(), "FOR") {
+				var what string
+				switch next := p.peekAt(1); {
+				case isKeyword(next, "SYSTEM"), isKeyword(next, "SYSTEM_TIME"):
+					what = "SYSTEM TIME"
+				case isKeyword(next, "TIMESTAMP"):
+					what = "TIMESTAMP"
+				case isKeyword(next, "VERSION"):
+					what = "VERSION"
 				}
-				return nil, p.errorf(p.peek().Pos, "Syntax error: %s and FOR SYSTEM TIME AS OF may not be combined", kind)
+				if what != "" {
+					kind := "PIVOT"
+					if _, ok := clause.(*ast.UnpivotClause); ok {
+						kind = "UNPIVOT"
+					}
+					return nil, p.errorf(p.peek().Pos, "Syntax error: %s and FOR %s AS OF may not be combined", kind, what)
+				}
 			}
 			node = attachPostfixOperator(node, clause)
 		}
@@ -969,7 +978,7 @@ func (p *parser) parseUnpivotColumnListWithOptParens(allowUnpack bool) (*ast.Exp
 		}
 		// After each item the list continues with "," or closes with ")".
 		if p.peek().Kind != token.RPAREN {
-			return nil, p.errorf(p.peek().Pos, `Syntax error: Expected ")" or "," but got %s`, describeToken(p.peek()))
+			return nil, p.errorf(p.peek().Pos, `Syntax error: Expected ")" but got %s`, describeToken(p.peek()))
 		}
 		p.advance() // )
 		return list, nil
