@@ -4536,7 +4536,7 @@ func (p *parser) parseCreateConstantStatement(createTok token.Token, scope strin
 		return nil, p.errorf(p.peek().Pos, `Syntax error: Expected "." or "=" but got %s`, describeToken(p.peek()))
 	}
 	p.advance() // =
-	value, err := p.parseExpression()
+	value, err := p.parseExpressionOrColumnListSpec()
 	if err != nil {
 		return nil, err
 	}
@@ -5181,25 +5181,45 @@ func (p *parser) parseCreateTableFunctionStatement(createTok token.Token, scope 
 		stmt.Stop = sec.End
 	}
 
-	// unordered_language_options: at most one LANGUAGE and one OPTIONS clause,
-	// in either order. A second OPTIONS (or LANGUAGE) is left unconsumed so the
-	// top-level "Expected end of input" check reports it.
+	// tvf_declaration_options: any number of LANGUAGE, WITH CONNECTION and
+	// OPTIONS clauses in any order, each at most once; a duplicate is an
+	// error at the repeated clause. See ProcessTVFDeclarationOptions in
+	// googlesql/parser/tm_parser_util.cc.
 	for {
-		if isKeyword(p.peek(), "LANGUAGE") && stmt.Language == nil {
+		if isKeyword(p.peek(), "LANGUAGE") {
 			p.advance() // LANGUAGE
 			tok := p.peek()
 			if tok.Kind != token.IDENT && tok.Kind != token.QUOTED_IDENT {
 				return nil, p.errorf(tok.Pos, "Syntax error: Unexpected %s", describeToken(tok))
 			}
-			stmt.Language = p.parseIdentifierToken(p.advance())
+			lang := p.parseIdentifierToken(p.advance())
+			if stmt.Language != nil {
+				return nil, p.errorf(lang.Pos(), "Syntax error: Duplicate LANGUAGE clause")
+			}
+			stmt.Language = lang
 			stmt.Stop = stmt.Language.End()
 			continue
 		}
-		if isKeyword(p.peek(), "OPTIONS") && stmt.Options == nil {
+		if isKeyword(p.peek(), "WITH") && isKeyword(p.peekAt(1), "CONNECTION") {
+			conn, err := p.parseWithConnectionClause()
+			if err != nil {
+				return nil, err
+			}
+			if stmt.Connection != nil {
+				return nil, p.errorf(conn.Pos(), "Syntax error: Duplicate WITH CONNECTION clause")
+			}
+			stmt.Connection = conn
+			stmt.Stop = conn.End()
+			continue
+		}
+		if isKeyword(p.peek(), "OPTIONS") {
 			p.advance() // OPTIONS
 			opts, err := p.parseOptionsList()
 			if err != nil {
 				return nil, err
+			}
+			if stmt.Options != nil {
+				return nil, p.errorf(opts.Pos(), "Syntax error: Duplicate OPTIONS clause")
 			}
 			stmt.Options = opts
 			stmt.Stop = opts.End()
@@ -5208,8 +5228,16 @@ func (p *parser) parseCreateTableFunctionStatement(createTok token.Token, scope 
 		break
 	}
 
-	// AS query (the string-literal body form is not exercised here).
-	if isKeyword(p.peek(), "AS") {
+	// AS query or AS string; see opt_as_query_or_string in googlesql.tm.
+	if isKeyword(p.peek(), "AS") && p.peekAt(1).Kind == token.STRING {
+		p.advance() // AS
+		lit, err := p.parseStringLiteral()
+		if err != nil {
+			return nil, err
+		}
+		stmt.Code = lit
+		stmt.Stop = lit.End()
+	} else if isKeyword(p.peek(), "AS") {
 		p.advance()
 		queryStart := p.peek().Pos
 		query, err := p.parseQuery()
@@ -5365,6 +5393,13 @@ func (p *parser) parseWithConnectionClause() (*ast.WithConnectionClause, error) 
 	if err != nil {
 		return nil, err
 	}
+	if p.peek().Kind == token.LPAREN {
+		conn, err := p.parseConnectionKeyValuePairs(connTok)
+		if err != nil {
+			return nil, err
+		}
+		return &ast.WithConnectionClause{Span: span(withTok.Pos, conn.End()), Connection: conn}, nil
+	}
 	var path ast.Node
 	switch tok := p.peek(); {
 	case isKeyword(tok, "DEFAULT"):
@@ -5381,6 +5416,41 @@ func (p *parser) parseWithConnectionClause() (*ast.WithConnectionClause, error) 
 	}
 	conn := &ast.ConnectionClause{Span: span(connTok.Pos, path.End()), Path: path}
 	return &ast.WithConnectionClause{Span: span(withTok.Pos, conn.End()), Connection: conn}, nil
+}
+
+// parseConnectionKeyValuePairs parses the "( key = value [, ...] )" form of a
+// connection clause after the CONNECTION keyword; see connection_clause and
+// connection_kv_entry in googlesql.tm.
+func (p *parser) parseConnectionKeyValuePairs(connTok token.Token) (*ast.ConnectionClause, error) {
+	p.advance() // (
+	conn := &ast.ConnectionClause{}
+	for {
+		if tok := p.peek(); tok.Kind != token.IDENT && tok.Kind != token.QUOTED_IDENT || p.isReserved(tok) {
+			return nil, p.errorf(tok.Pos, "Syntax error: Unexpected %s", describeToken(tok))
+		}
+		key, err := p.parseIdentifier()
+		if err != nil {
+			return nil, err
+		}
+		if _, err := p.expect(token.EQ, `"="`); err != nil {
+			return nil, err
+		}
+		value, err := p.parseExpression()
+		if err != nil {
+			return nil, err
+		}
+		conn.KeyValuePairs = append(conn.KeyValuePairs, &ast.ConnectionKeyValuePair{Span: span(key.Pos(), p.extEnd(value)), Key: key, Value: value})
+		if p.peek().Kind != token.COMMA {
+			break
+		}
+		p.advance()
+	}
+	rparen, err := p.expect(token.RPAREN, `")" or ","`)
+	if err != nil {
+		return nil, err
+	}
+	conn.Span = span(connTok.Pos, rparen.End)
+	return conn, nil
 }
 
 // parseSqlFunctionBodyOrString parses a function body following AS: either a
@@ -5506,10 +5576,11 @@ func (p *parser) parseFunctionParameter() (*ast.FunctionParameter, error) {
 		param.Alias = alias
 		param.Stop = alias.End()
 	}
-	// Optional "DEFAULT expr".
+	// Optional "DEFAULT expr" or "DEFAULT COLUMNS(...)"; see
+	// default_expression in googlesql.tm.
 	if isKeyword(p.peek(), "DEFAULT") {
 		p.advance()
-		def, err := p.parseExpression()
+		def, err := p.parseExpressionOrColumnListSpec()
 		if err != nil {
 			return nil, err
 		}
@@ -11523,6 +11594,12 @@ func (p *parser) parseTVFArgument(emptyListAllowed bool) (*ast.TVFArgument, erro
 		}
 		clause := &ast.ModelClause{Span: span(tok.Pos, path.End()), Path: path}
 		return &ast.TVFArgument{Span: clause.Span, Expr: clause}, nil
+	case isKeyword(tok, "CONNECTION") && p.peekAt(1).Kind == token.LPAREN && isPathStart(p.peekAt(2)) && p.peekAt(3).Kind == token.EQ:
+		conn, err := p.parseConnectionKeyValuePairs(p.advance())
+		if err != nil {
+			return nil, err
+		}
+		return &ast.TVFArgument{Span: conn.Span, Expr: conn}, nil
 	case isKeyword(tok, "CONNECTION") && (isPathStart(p.peekAt(1)) || isKeyword(p.peekAt(1), "DEFAULT")):
 		p.advance() // CONNECTION
 		var path ast.Node
@@ -11568,11 +11645,11 @@ func (p *parser) parseTVFArgument(emptyListAllowed bool) (*ast.TVFArgument, erro
 			named := &ast.NamedArgument{Span: span(name.Pos(), arg.End()), Name: name, Value: arg}
 			return &ast.TVFArgument{Span: named.Span, Expr: named}, nil
 		}
-		value, err := p.parseExpression()
+		value, err := p.parseExpressionOrColumnListSpec()
 		if err != nil {
 			return nil, err
 		}
-		if p.peek().Kind == token.ARROW {
+		if _, isSpec := value.(*ast.ColumnListSpec); !isSpec && p.peek().Kind == token.ARROW {
 			value, err = p.finishLambda(value)
 			if err != nil {
 				return nil, err
@@ -11584,6 +11661,13 @@ func (p *parser) parseTVFArgument(emptyListAllowed bool) (*ast.TVFArgument, erro
 			Value: value,
 		}
 		return &ast.TVFArgument{Span: named.Span, Expr: named}, nil
+	}
+	if p.atColumnListSpec() {
+		spec, err := p.parseColumnListSpec()
+		if err != nil {
+			return nil, err
+		}
+		return &ast.TVFArgument{Span: spec.Span, Expr: spec}, nil
 	}
 	startPos := p.pos
 	expr, err := p.parseExpression()
@@ -11933,13 +12017,10 @@ func (p *parser) parseGroupingSet() (*ast.GroupingSet, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The reference wraps the expression with WithEndLocation($1, @$), which
-	// extends the expression node's own end to the grouping set's end (the
-	// closing parenthesis of a "(expr)" form). See grouping_set in
-	// googlesql.tm.
+	// The grouping set spans any parentheses around the expression, but the
+	// expression keeps its own location; see grouping_set in googlesql.tm.
 	start := p.extStart(expr)
 	end := p.extEnd(expr)
-	setNodeEnd(expr, end)
 	return &ast.GroupingSet{Span: span(start, end), Expr: expr}, nil
 }
 
@@ -13059,6 +13140,18 @@ func (p *parser) parseUnary() (ast.Node, error) {
 // "(" is always the column list spec where one is allowed (AMBIGUOUS CASE 19).
 func (p *parser) atColumnListSpec() bool {
 	return isKeyword(p.peek(), "COLUMNS") && p.peekAt(1).Kind == token.LPAREN
+}
+
+// parseExpressionOrColumnListSpec parses a column_list_spec when the next
+// tokens are COLUMNS "(", and an expression otherwise. It is used in the
+// positions that accept column_list_spec in place of an expression (TVF and
+// named arguments, CREATE CONSTANT and DEFAULT); see AMBIGUOUS CASE 19 in
+// googlesql.tm.
+func (p *parser) parseExpressionOrColumnListSpec() (ast.Node, error) {
+	if p.atColumnListSpec() {
+		return p.parseColumnListSpec()
+	}
+	return p.parseExpression()
 }
 
 // parseColumnListSpec parses "COLUMNS ( expression )"; see column_list_spec
@@ -14219,11 +14312,11 @@ func (p *parser) finishFunctionCallBase(path *ast.PathExpression, base ast.Node,
 					}
 					break
 				}
-				value, verr := p.parseExpression()
+				value, verr := p.parseExpressionOrColumnListSpec()
 				if verr != nil {
 					return nil, verr
 				}
-				if p.peek().Kind == token.ARROW {
+				if _, isSpec := value.(*ast.ColumnListSpec); !isSpec && p.peek().Kind == token.ARROW {
 					value, verr = p.finishLambda(value)
 					if verr != nil {
 						return nil, verr

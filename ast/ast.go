@@ -4537,12 +4537,16 @@ type CreateTableFunctionStatement struct {
 	Returns       *TVFSchema           `json:"returns,omitempty"`
 	Options       *OptionsList         `json:"options,omitempty"`
 	Language      *Identifier          `json:"language,omitempty"`
-	Query         *Query               `json:"query,omitempty"`
+	// Connection is the optional WITH CONNECTION clause.
+	Connection *WithConnectionClause `json:"connection,omitempty"`
+	// Query is the AS query body; Code is the AS string body.
+	Query *Query `json:"query,omitempty"`
+	Code  Node   `json:"code,omitempty"`
 }
 
 func (n *CreateTableFunctionStatement) statementNode() {}
 func (n *CreateTableFunctionStatement) Children() []Node {
-	return children(n.Declaration, n.Returns, n.Options, n.Language, n.Query)
+	return children(n.Declaration, n.Returns, n.Options, n.Language, n.Connection, n.Query, n.Code)
 }
 
 // CreateFunctionStatement is a CREATE FUNCTION statement (scalar or aggregate
@@ -5064,12 +5068,29 @@ func (n *ModelClause) Children() []Node {
 // is either a *PathExpression or a *DefaultLiteral.
 type ConnectionClause struct {
 	Span
-	Path Node `json:"path"`
+	Path Node `json:"path,omitempty"`
+	// KeyValuePairs holds the entries of the CONNECTION (key = value, ...)
+	// form, in which case Path is nil.
+	KeyValuePairs []*ConnectionKeyValuePair `json:"key_value_pairs,omitempty"`
 }
 
 func (n *ConnectionClause) Children() []Node {
-	return children(n.Path)
+	out := children(n.Path)
+	for _, kv := range n.KeyValuePairs {
+		out = append(out, kv)
+	}
+	return out
 }
+
+// ConnectionKeyValuePair is a "key = value" entry of a CONNECTION (...)
+// clause; see ASTConnectionKeyValuePair in googlesql/parser/parse_tree.h.
+type ConnectionKeyValuePair struct {
+	Span
+	Key   *Identifier `json:"key"`
+	Value Node        `json:"value"`
+}
+
+func (n *ConnectionKeyValuePair) Children() []Node { return children(n.Key, n.Value) }
 
 // DefaultLiteral is the DEFAULT keyword used in place of a path expression;
 // see ASTDefaultLiteral in googlesql/parser/parse_tree.h.

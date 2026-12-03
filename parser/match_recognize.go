@@ -993,18 +993,23 @@ func (p *parser) parseUnpivotInItemList() (*ast.UnpivotInItemList, error) {
 		return nil, err
 	}
 	list := &ast.UnpivotInItemList{Span: span(lparen.Pos, 0)}
+	want := `")"`
 	for {
+		isUnpack := p.peek().Kind == token.UNPACK
 		item, err := p.parseUnpivotInItem()
 		if err != nil {
 			return nil, err
 		}
 		list.Items = append(list.Items, item)
 		if p.peek().Kind != token.COMMA {
+			if isUnpack {
+				want = `")" or ","`
+			}
 			break
 		}
 		p.advance() // ,
 	}
-	rparen, err := p.expect(token.RPAREN, `")"`)
+	rparen, err := p.expect(token.RPAREN, want)
 	if err != nil {
 		return nil, err
 	}
