@@ -1,1 +1,24 @@
-{}
+{
+  "parse_todo": {
+    "case_66.alt_1": true,
+    "case_66.alt_2": true,
+    "case_88.alt_10": true,
+    "case_88.alt_11": true,
+    "case_88.alt_12": true,
+    "case_88.alt_13": true,
+    "case_88.alt_14": true,
+    "case_88.alt_15": true,
+    "case_88.alt_16": true,
+    "case_88.alt_17": true,
+    "case_88.alt_18": true,
+    "case_88.alt_19": true,
+    "case_88.alt_20": true,
+    "case_88.alt_21": true,
+    "case_88.alt_22": true,
+    "case_88.alt_23": true,
+    "case_88.alt_24": true,
+    "case_89.alt_4": true,
+    "case_89.alt_5": true,
+    "case_89.alt_6": true
+  }
+}

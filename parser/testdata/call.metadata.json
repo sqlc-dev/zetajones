@@ -1,1 +1,7 @@
-{}
+{
+  "parse_todo": {
+    "case_12": true,
+    "case_14": true,
+    "case_7": true
+  }
+}

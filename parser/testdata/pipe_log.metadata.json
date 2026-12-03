@@ -1,1 +1,5 @@
-{}
+{
+  "alternations": {
+    "case_2": true
+  }
+}
