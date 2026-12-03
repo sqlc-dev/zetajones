@@ -13655,7 +13655,31 @@ func (p *parser) parseUnary() (ast.Node, error) {
 	case token.UNPACK:
 		return p.parseUnpackExpression()
 	}
-	return p.parsePostfix()
+	expr, err := p.parsePostfix()
+	if err != nil {
+		return nil, err
+	}
+	return p.parseCastOperators(expr)
+}
+
+// parseCastOperators applies any trailing "::" / "?::" cast operators, which
+// bind tighter than unary operators but looser than postfix field access;
+// see the cast_expression "::" alternative in googlesql.tm.
+func (p *parser) parseCastOperators(expr ast.Node) (ast.Node, error) {
+	for p.peek().Kind == token.DCOLON || p.peek().Kind == token.QDCOLON {
+		opTok := p.advance()
+		safe := opTok.Kind == token.QDCOLON
+		// "??::" must be written "? ?::"; see cast_expression in googlesql.tm.
+		if param, ok := expr.(*ast.ParameterExpr); ok && safe && param.Name == nil && p.extEnd(expr) == opTok.Pos {
+			return nil, p.errorf(opTok.Pos, "Syntax error: ?:: must be separated by whitespace or comments")
+		}
+		typ, err := p.parseTypeWithCollate(false)
+		if err != nil {
+			return nil, err
+		}
+		expr = &ast.CastExpression{Span: span(p.extStart(expr), typ.End()), Expr: expr, Type: typ, IsSafeCast: safe}
+	}
+	return expr, nil
 }
 
 // atColumnListSpec reports whether the next tokens begin a COLUMNS(...)
@@ -14567,13 +14591,9 @@ func (p *parser) parseNewConstructorArg() (*ast.NewConstructorArg, error) {
 // whitespace alone; in the whitespace form the next field's name must be a
 // plain path expression.
 func (p *parser) parseBracedConstructor() (*ast.BracedConstructor, error) {
-	lbrace := p.peek()
-	if !p.features.Enabled(FeatureBracedProtoConstructors) {
-		// The reference emits this via MakeSyntaxError without a "Syntax
-		// error: " prefix; see the braced_constructor guard in googlesql.tm.
-		return nil, p.errorf(lbrace.Pos, "Braced constructors are not supported")
-	}
-	p.advance() // {
+	// The parser no longer gates braced constructors on
+	// FEATURE_BRACED_PROTO_CONSTRUCTORS; the analyzer does.
+	lbrace := p.advance() // {
 	b := &ast.BracedConstructor{Span: span(lbrace.Pos, 0)}
 	if p.peek().Kind != token.RBRACE {
 		commaSeparated := false
@@ -15041,7 +15061,7 @@ func (p *parser) finishFunctionCallBase(path *ast.PathExpression, base ast.Node,
 	call.Stop = rparen.End
 	// "function_call_expression braced_constructor" is a proto UPDATE
 	// constructor; see function_call_expression_with_clauses in googlesql.tm.
-	if p.peek().Kind == token.LBRACE && p.features.Enabled(FeatureBracedProtoConstructors) {
+	if p.peek().Kind == token.LBRACE {
 		braced, err := p.parseBracedConstructor()
 		if err != nil {
 			return nil, err
@@ -16049,6 +16069,12 @@ func startsType(tok token.Token) bool {
 // parseType parses a type with optional type parameters and collation; see
 // the type rule in googlesql.tm: raw_type type_parameters? collate_clause?.
 func (p *parser) parseType() (ast.Node, error) {
+	return p.parseTypeWithCollate(true)
+}
+
+// parseTypeWithCollate parses a raw type with optional type parameters and,
+// when allowCollate is set, an optional COLLATE clause.
+func (p *parser) parseTypeWithCollate(allowCollate bool) (ast.Node, error) {
 	raw, err := p.parseRawType()
 	if err != nil {
 		return nil, err
@@ -16061,7 +16087,7 @@ func (p *parser) parseType() (ast.Node, error) {
 		}
 	}
 	var collate *ast.Collate
-	if isKeyword(p.peek(), "COLLATE") {
+	if allowCollate && isKeyword(p.peek(), "COLLATE") {
 		collate, err = p.parseCollate()
 		if err != nil {
 			return nil, err
