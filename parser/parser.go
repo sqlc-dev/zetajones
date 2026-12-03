@@ -14927,7 +14927,7 @@ func (p *parser) finishFunctionCallBase(path *ast.PathExpression, base ast.Node,
 		}
 		return &ast.EstimatorFunctionCall{Span: span(call.Pos(), within.End()), Function: call, Within: within}, nil
 	}
-if isKeyword(p.peek(), "OVER") {
+	if isKeyword(p.peek(), "OVER") {
 		p.advance()
 		windowSpec, err := p.parseWindowSpecification()
 		if err != nil {
