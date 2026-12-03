@@ -4027,9 +4027,9 @@ func (p *parser) parseTableColumnSchema() (ast.Node, error) {
 	case *ast.SimpleColumnSchema:
 		s.Collate, s.DefaultExpression, s.OnUpdate, s.Attributes, s.Stop = collate, genOrDefault, onUpdate, attrs, end
 	case *ast.ArrayColumnSchema:
-		s.Collate, s.Attributes, s.Stop = collate, attrs, end
+		s.Collate, s.DefaultExpression, s.Attributes, s.Stop = collate, genOrDefault, attrs, end
 	case *ast.StructColumnSchema:
-		s.Collate, s.Attributes, s.Stop = collate, attrs, end
+		s.Collate, s.DefaultExpression, s.Attributes, s.Stop = collate, genOrDefault, attrs, end
 	}
 	return schema, nil
 }
@@ -5224,34 +5224,10 @@ func (p *parser) parseCreateIndexStatement(createTok token.Token, isOrReplace bo
 	}
 	// Optional list of UNNEST expressions.
 	if isKeyword(p.peek(), "UNNEST") {
-		list := &ast.IndexUnnestExpressionList{}
-		start := p.peek().Pos
-		for isKeyword(p.peek(), "UNNEST") {
-			uexpr, err := p.parseUnnestExpression()
-			if err != nil {
-				return nil, err
-			}
-			item := &ast.UnnestExpressionWithOptAliasAndOffset{Span: span(uexpr.Pos(), uexpr.End()), Expression: uexpr}
-			ualias, err := p.parseOptionalAlias()
-			if err != nil {
-				return nil, err
-			}
-			if ualias != nil {
-				item.Alias = ualias
-				item.Stop = ualias.End()
-			}
-			if isKeyword(p.peek(), "WITH") {
-				offset, err := p.parseWithOffsetClause()
-				if err != nil {
-					return nil, err
-				}
-				item.WithOffset = offset
-				item.Stop = offset.End()
-			}
-			list.UnnestExpressions = append(list.UnnestExpressions, item)
-			list.Stop = item.End()
+		list, err := p.parseIndexUnnestExpressionList(false)
+		if err != nil {
+			return nil, err
 		}
-		list.Start = start
 		stmt.UnnestExpressionList = list
 		stmt.Stop = list.End()
 	}
@@ -5262,6 +5238,15 @@ func (p *parser) parseCreateIndexStatement(createTok token.Token, isOrReplace bo
 	}
 	stmt.IndexItemList = itemList
 	stmt.Stop = itemList.End()
+	// Spanner search indexes put their unnest_key_list after the column list.
+	if p.spanner() && stmt.UnnestExpressionList == nil && isKeyword(p.peek(), "UNNEST") {
+		list, err := p.parseIndexUnnestExpressionList(true)
+		if err != nil {
+			return nil, err
+		}
+		stmt.UnnestExpressionList = list
+		stmt.Stop = list.End()
+	}
 	// Optional STORING clause.
 	if isKeyword(p.peek(), "STORING") {
 		storing, err := p.parseIndexStoringList()
@@ -16646,4 +16631,59 @@ func (p *parser) parseTypedArrayConstructor() (ast.Node, error) {
 	}
 	arr.(*ast.ArrayConstructor).Type = typ
 	return arr, nil
+}
+
+// parseIndexUnnestExpressionList parses one or more "UNNEST (expression)
+// [[AS] alias] [WITH OFFSET [[AS] alias]]" items; see
+// index_unnest_expression_list in googlesql.tm. With commas set (Spanner's
+// unnest_key_list, which follows the search index column list), the items
+// are separated by ",".
+func (p *parser) parseIndexUnnestExpressionList(commas bool) (*ast.IndexUnnestExpressionList, error) {
+	list := &ast.IndexUnnestExpressionList{Span: span(p.peek().Pos, 0)}
+	for {
+		uexpr, err := p.parseUnnestExpression()
+		if err != nil {
+			return nil, err
+		}
+		item := &ast.UnnestExpressionWithOptAliasAndOffset{Span: span(uexpr.Pos(), uexpr.End()), Expression: uexpr}
+		if commas {
+			// Spanner's unnest_clause requires "AS alias" and has no WITH
+			// OFFSET, so a bare STORING or OPTIONS starts the next clause.
+			if isKeyword(p.peek(), "AS") {
+				ualias, err := p.parseOptionalAlias()
+				if err != nil {
+					return nil, err
+				}
+				item.Alias = ualias
+				item.Stop = ualias.End()
+			}
+		} else {
+			ualias, err := p.parseOptionalAlias()
+			if err != nil {
+				return nil, err
+			}
+			if ualias != nil {
+				item.Alias = ualias
+				item.Stop = ualias.End()
+			}
+		}
+		if !commas && isKeyword(p.peek(), "WITH") {
+			offset, err := p.parseWithOffsetClause()
+			if err != nil {
+				return nil, err
+			}
+			item.WithOffset = offset
+			item.Stop = offset.End()
+		}
+		list.UnnestExpressions = append(list.UnnestExpressions, item)
+		list.Stop = item.End()
+		if commas {
+			if p.peek().Kind != token.COMMA || !isKeyword(p.peekAt(1), "UNNEST") {
+				return list, nil
+			}
+			p.advance() // ,
+		} else if !isKeyword(p.peek(), "UNNEST") {
+			return list, nil
+		}
+	}
 }

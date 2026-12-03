@@ -118,3 +118,46 @@ ALTER INDEX i ADD STORED COLUMN c
 ERROR: Syntax error: Unexpected keyword STORED [at 1:19]
 ALTER INDEX i ADD STORED COLUMN c
                   ^
+==
+# Spanner's unnest_key_list follows the column list and needs AS. It fills
+# the same IndexUnnestExpressionList as GoogleSQL's UNNEST before the column
+# list, so it prints in that field's place, before IndexItemList.
+CREATE SEARCH INDEX i ON t(a_tokens) UNNEST(b) AS x, UNNEST(c) AS y STORING (d) PARTITION BY x
+--
+CreateIndexStatement(SEARCH) [0-94] [CREATE SEARCH...PARTITION BY x]
+  PathExpression [20-21] [i]
+    Identifier(i) [20-21] [i]
+  PathExpression [25-26] [t]
+    Identifier(t) [25-26] [t]
+  IndexUnnestExpressionList [37-67] [UNNEST(b) AS x, UNNEST(c) AS y]
+    UnnestExpressionWithOptAliasAndOffset [37-51] [UNNEST(b) AS x]
+      UnnestExpression [37-46] [UNNEST(b)]
+        ExpressionWithOptAlias [44-45] [b]
+          PathExpression [44-45] [b]
+            Identifier(b) [44-45] [b]
+      Alias [47-51] [AS x]
+        Identifier(x) [50-51] [x]
+    UnnestExpressionWithOptAliasAndOffset [53-67] [UNNEST(c) AS y]
+      UnnestExpression [53-62] [UNNEST(c)]
+        ExpressionWithOptAlias [60-61] [c]
+          PathExpression [60-61] [c]
+            Identifier(c) [60-61] [c]
+      Alias [63-67] [AS y]
+        Identifier(y) [66-67] [y]
+  IndexItemList [26-36] [(a_tokens)]
+    OrderingExpression(ASC) [27-35] [a_tokens]
+      PathExpression [27-35] [a_tokens]
+        Identifier(a_tokens) [27-35] [a_tokens]
+  IndexStoringExpressionList [76-79] [(d)]
+    PathExpression [77-78] [d]
+      Identifier(d) [77-78] [d]
+  PartitionBy [80-94] [PARTITION BY x]
+    PathExpression [93-94] [x]
+      Identifier(x) [93-94] [x]
+==
+[language_features=MAXIMUM,+SPANNER_LEGACY_DDL,+TTL,+CREATE_LOCALITY_GROUP]
+CREATE SEARCH INDEX i ON t(a_tokens) UNNEST(b) AS x, UNNEST(c) AS y STORING (d) PARTITION BY x
+--
+ERROR: Syntax error: Expected end of input but got keyword UNNEST [at 1:38]
+CREATE SEARCH INDEX i ON t(a_tokens) UNNEST(b) AS x, UNNEST(c) AS y STORING (...
+                                     ^

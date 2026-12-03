@@ -206,6 +206,62 @@ CreateTableStatement [0-254]
         PrimaryKeyElement(ASC) [246-253]
           Identifier(OrderID) [246-253]
 ==
+# https://docs.cloud.google.com/spanner/docs/foreign-keys/how-to#add-fk-action
+CREATE TABLE Orders (
+OrderID INT64 NOT NULL,
+CustomerID INT64,
+Quantity INT64 NOT NULL,
+ProductID INT64 NOT NULL,
+CONSTRAINT FK_CustomerOrder FOREIGN KEY (CustomerID)
+  REFERENCES Customers (CustomerID) ON DELETE SET NULL
+) PRIMARY KEY (OrderID)
+--
+CreateTableStatement [0-246]
+  PathExpression [13-19]
+    Identifier(Orders) [13-19]
+  TableElementList [20-224]
+    ColumnDefinition [22-44]
+      Identifier(OrderID) [22-29]
+      SimpleColumnSchema [30-44]
+        PathExpression [30-35]
+          Identifier(INT64) [30-35]
+        ColumnAttributeList [36-44]
+          NotNullColumnAttribute [36-44]
+    ColumnDefinition [46-62]
+      Identifier(CustomerID) [46-56]
+      SimpleColumnSchema [57-62]
+        PathExpression [57-62]
+          Identifier(INT64) [57-62]
+    ColumnDefinition [64-87]
+      Identifier(Quantity) [64-72]
+      SimpleColumnSchema [73-87]
+        PathExpression [73-78]
+          Identifier(INT64) [73-78]
+        ColumnAttributeList [79-87]
+          NotNullColumnAttribute [79-87]
+    ColumnDefinition [89-113]
+      Identifier(ProductID) [89-98]
+      SimpleColumnSchema [99-113]
+        PathExpression [99-104]
+          Identifier(INT64) [99-104]
+        ColumnAttributeList [105-113]
+          NotNullColumnAttribute [105-113]
+    ForeignKey [115-222]
+      ColumnList [155-167]
+        Identifier(CustomerID) [156-166]
+      ForeignKeyReference(MATCH SIMPLE ENFORCED) [170-222]
+        PathExpression [181-190]
+          Identifier(Customers) [181-190]
+        ColumnList [191-203]
+          Identifier(CustomerID) [192-202]
+        ForeignKeyActions(ON UPDATE NO ACTION ON DELETE SET NULL) [204-222]
+      Identifier(FK_CustomerOrder) [126-142]
+  SpannerTableOptions [225-246]
+    PrimaryKey(ENFORCED) [225-246]
+      PrimaryKeyElementList [237-246]
+        PrimaryKeyElement(ASC) [238-245]
+          Identifier(OrderID) [238-245]
+==
 # https://docs.cloud.google.com/spanner/docs/foreign-keys/how-to#alter-table-with-delete
 ALTER TABLE Orders
   ADD CONSTRAINT DB_ProductOrder FOREIGN KEY (ProductID)

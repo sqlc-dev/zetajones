@@ -96,11 +96,11 @@ CreateIndexStatement [58-149]
 -- The location (the index key prefix) must be specified
 SELECT *
 FROM customer
-WHERE location= @location AND email= @email
+WHERE location = @location AND email = @email
 --
-QueryStatement [57-123]
-  Query [57-123]
-    Select [57-123]
+QueryStatement [57-125]
+  Query [57-125]
+    Select [57-125]
       SelectList [64-65]
         SelectColumn [64-65]
           Star(*) [64-65]
@@ -108,18 +108,18 @@ QueryStatement [57-123]
         TablePathExpression [71-79]
           PathExpression [71-79]
             Identifier(customer) [71-79]
-      WhereClause [80-123]
-        AndExpr [86-123]
-          BinaryExpression(=) [86-105]
+      WhereClause [80-125]
+        AndExpr [86-125]
+          BinaryExpression(=) [86-106]
             PathExpression [86-94]
               Identifier(location) [86-94]
-            ParameterExpr [96-105]
-              Identifier(location) [97-105]
-          BinaryExpression(=) [110-123]
-            PathExpression [110-115]
-              Identifier(email) [110-115]
-            ParameterExpr [117-123]
-              Identifier(email) [118-123]
+            ParameterExpr [97-106]
+              Identifier(location) [98-106]
+          BinaryExpression(=) [111-125]
+            PathExpression [111-116]
+              Identifier(email) [111-116]
+            ParameterExpr [119-125]
+              Identifier(email) [120-125]
 ==
 # https://docs.cloud.google.com/spanner/docs/index-geo-partitioning#local-index
 -- Create customerOrders child table
@@ -225,33 +225,33 @@ CreateIndexStatement [47-150]
       Identifier(root_placement_table) [130-150]
 ==
 # https://docs.cloud.google.com/spanner/docs/index-geo-partitioning#remote-index
--- Specify the location (the index key prefix) in query
+-- Specify the location (the index key prefix) in the query
 SELECT *
 FROM customer
-WHERE location= @location AND email= @email
+WHERE location = @location AND email = @email
 --
-QueryStatement [56-122]
-  Query [56-122]
-    Select [56-122]
-      SelectList [63-64]
-        SelectColumn [63-64]
-          Star(*) [63-64]
-      FromClause [65-78]
-        TablePathExpression [70-78]
-          PathExpression [70-78]
-            Identifier(customer) [70-78]
-      WhereClause [79-122]
-        AndExpr [85-122]
-          BinaryExpression(=) [85-104]
-            PathExpression [85-93]
-              Identifier(location) [85-93]
-            ParameterExpr [95-104]
-              Identifier(location) [96-104]
-          BinaryExpression(=) [109-122]
-            PathExpression [109-114]
-              Identifier(email) [109-114]
-            ParameterExpr [116-122]
-              Identifier(email) [117-122]
+QueryStatement [60-128]
+  Query [60-128]
+    Select [60-128]
+      SelectList [67-68]
+        SelectColumn [67-68]
+          Star(*) [67-68]
+      FromClause [69-82]
+        TablePathExpression [74-82]
+          PathExpression [74-82]
+            Identifier(customer) [74-82]
+      WhereClause [83-128]
+        AndExpr [89-128]
+          BinaryExpression(=) [89-109]
+            PathExpression [89-97]
+              Identifier(location) [89-97]
+            ParameterExpr [100-109]
+              Identifier(location) [101-109]
+          BinaryExpression(=) [114-128]
+            PathExpression [114-119]
+              Identifier(email) [114-119]
+            ParameterExpr [122-128]
+              Identifier(email) [123-128]
 ==
 # https://docs.cloud.google.com/spanner/docs/index-geo-partitioning#use-global-unique
 CREATE INDEX idx_customer_email_local ON customer(location, email), INTERLEAVE IN locations
@@ -294,11 +294,11 @@ CreateIndexStatement [0-103]
 # https://docs.cloud.google.com/spanner/docs/index-geo-partitioning#use-global-unique
 SELECT *
 FROM customer
-WHERE email= @email
+WHERE email = @email
 --
-QueryStatement [0-42]
-  Query [0-42]
-    Select [0-42]
+QueryStatement [0-43]
+  Query [0-43]
+    Select [0-43]
       SelectList [7-8]
         SelectColumn [7-8]
           Star(*) [7-8]
@@ -306,12 +306,12 @@ QueryStatement [0-42]
         TablePathExpression [14-22]
           PathExpression [14-22]
             Identifier(customer) [14-22]
-      WhereClause [23-42]
-        BinaryExpression(=) [29-42]
+      WhereClause [23-43]
+        BinaryExpression(=) [29-43]
           PathExpression [29-34]
             Identifier(email) [29-34]
-          ParameterExpr [36-42]
-            Identifier(email) [37-42]
+          ParameterExpr [37-43]
+            Identifier(email) [38-43]
 ==
 # https://docs.cloud.google.com/spanner/docs/index-geo-partitioning#unique-index-partial-primary-key
 -- Create global unique index on customerId column
@@ -328,11 +328,11 @@ CreateIndexStatement(UNIQUE) [51-118]
         Identifier(customerId) [107-117]
 ==
 # https://docs.cloud.google.com/spanner/docs/index-geo-partitioning#unique-index-partial-primary-key
-SELECT * FROM customer WHERE customerId= @customerId
+SELECT * FROM customer WHERE customerId = @customerId
 --
-QueryStatement [0-52]
-  Query [0-52]
-    Select [0-52]
+QueryStatement [0-53]
+  Query [0-53]
+    Select [0-53]
       SelectList [7-8]
         SelectColumn [7-8]
           Star(*) [7-8]
@@ -340,19 +340,19 @@ QueryStatement [0-52]
         TablePathExpression [14-22]
           PathExpression [14-22]
             Identifier(customer) [14-22]
-      WhereClause [23-52]
-        BinaryExpression(=) [29-52]
+      WhereClause [23-53]
+        BinaryExpression(=) [29-53]
           PathExpression [29-39]
             Identifier(customerId) [29-39]
-          ParameterExpr [41-52]
-            Identifier(customerId) [42-52]
+          ParameterExpr [42-53]
+            Identifier(customerId) [43-53]
 ==
 # https://docs.cloud.google.com/spanner/docs/index-geo-partitioning#unique-index-partial-primary-key
-SELECT * FROM customer WHERE location = @location AND customerId= @customerId
+SELECT * FROM customer WHERE location = @location AND customerId = @customerId
 --
-QueryStatement [0-77]
-  Query [0-77]
-    Select [0-77]
+QueryStatement [0-78]
+  Query [0-78]
+    Select [0-78]
       SelectList [7-8]
         SelectColumn [7-8]
           Star(*) [7-8]
@@ -360,15 +360,15 @@ QueryStatement [0-77]
         TablePathExpression [14-22]
           PathExpression [14-22]
             Identifier(customer) [14-22]
-      WhereClause [23-77]
-        AndExpr [29-77]
+      WhereClause [23-78]
+        AndExpr [29-78]
           BinaryExpression(=) [29-49]
             PathExpression [29-37]
               Identifier(location) [29-37]
             ParameterExpr [40-49]
               Identifier(location) [41-49]
-          BinaryExpression(=) [54-77]
+          BinaryExpression(=) [54-78]
             PathExpression [54-64]
               Identifier(customerId) [54-64]
-            ParameterExpr [66-77]
-              Identifier(customerId) [67-77]
+            ParameterExpr [67-78]
+              Identifier(customerId) [68-78]

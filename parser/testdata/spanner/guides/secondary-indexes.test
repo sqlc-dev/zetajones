@@ -515,6 +515,50 @@ QueryStatement [0-141]
               Identifier(LastName) [121-129]
             NullLiteral(NULL) [137-141]
 ==
+# https://docs.cloud.google.com/spanner/docs/secondary-indexes#null-indexing-disable
+SELECT FirstName, LastName
+    FROM Singers@{FORCE_INDEX=SingersByFirstLastNameNoNulls}
+    WHERE FirstName IN UNNEST(@FirstNames)
+    AND FirstName IS NOT NULL AND LastName IS NOT NULL
+--
+QueryStatement [0-185]
+  Query [0-185]
+    Select [0-185]
+      SelectList [7-26]
+        SelectColumn [7-16]
+          PathExpression [7-16]
+            Identifier(FirstName) [7-16]
+        SelectColumn [18-26]
+          PathExpression [18-26]
+            Identifier(LastName) [18-26]
+      FromClause [31-87]
+        TablePathExpression [36-87]
+          PathExpression [36-43]
+            Identifier(Singers) [36-43]
+          Hint [43-87]
+            HintEntry [45-86]
+              Identifier(FORCE_INDEX) [45-56]
+              PathExpression [57-86]
+                Identifier(SingersByFirstLastNameNoNulls) [57-86]
+      WhereClause [92-185]
+        AndExpr [98-185]
+          InExpression(IN) [98-130]
+            PathExpression [98-107]
+              Identifier(FirstName) [98-107]
+            Location [108-110]
+            UnnestExpression [111-130]
+              ExpressionWithOptAlias [118-129]
+                ParameterExpr [118-129]
+                  Identifier(FirstNames) [119-129]
+          BinaryExpression(IS NOT) [139-160]
+            PathExpression [139-148]
+              Identifier(FirstName) [139-148]
+            NullLiteral(NULL) [156-160]
+          BinaryExpression(IS NOT) [165-185]
+            PathExpression [165-173]
+              Identifier(LastName) [165-173]
+            NullLiteral(NULL) [181-185]
+==
 # https://docs.cloud.google.com/spanner/docs/secondary-indexes#proto-indexing
 CREATE INDEX SingersByNationality ON Singers(SingerNationality)
 --

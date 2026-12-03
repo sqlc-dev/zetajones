@@ -521,13 +521,6 @@ QueryStatement [0-106]
           Alias [105-106]
             Identifier(s) [105-106]
 ==
-# https://docs.cloud.google.com/spanner/docs/reference/standard-sql/data-definition-language#example_4
-DROP VECTOR INDEX Singer_vector_index
---
-DropVectorIndexStatement [0-37]
-  PathExpression [18-37]
-    Identifier(Singer_vector_index) [18-37]
-==
 # https://docs.cloud.google.com/spanner/docs/reference/standard-sql/data-definition-language#examples_6
 ALTER VECTOR INDEX Singer_vector_index
 DROP STORED COLUMN genre
@@ -538,3 +531,10 @@ AlterIndexStatement [0-63]
   AlterActionList [39-63]
     DropStoredColumnAction [39-63]
       Identifier(genre) [58-63]
+==
+# https://docs.cloud.google.com/spanner/docs/reference/standard-sql/data-definition-language#example_4
+DROP VECTOR INDEX Singer_vector_index
+--
+DropVectorIndexStatement [0-37]
+  PathExpression [18-37]
+    Identifier(Singer_vector_index) [18-37]

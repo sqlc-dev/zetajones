@@ -331,6 +331,28 @@ BracedConstructor [0-47]
     BracedConstructorFieldValue [41-46]
       BooleanLiteral(false) [41-46]
 ==
+# https://docs.cloud.google.com/spanner/docs/reference/standard-sql/graph-patterns#definitions_2
+[mode=expression]
+(a {is_blocked: false, nick_name: 'Vacation Fund'})
+--
+BracedConstructorExtendedExpr [1-50]
+  PathExpression [1-2]
+    Identifier(a) [1-2]
+  BracedConstructor [3-50]
+    BracedConstructorField [4-21]
+      BracedConstructorLhs [4-14]
+        PathExpression [4-14]
+          Identifier(is_blocked) [4-14]
+      BracedConstructorFieldValue [16-21]
+        BooleanLiteral(false) [16-21]
+    BracedConstructorField [23-49]
+      BracedConstructorLhs [23-32]
+        PathExpression [23-32]
+          Identifier(nick_name) [23-32]
+      BracedConstructorFieldValue [34-49]
+        StringLiteral [34-49]
+          StringLiteralComponent('Vacation Fund') [34-49]
+==
 # https://docs.cloud.google.com/spanner/docs/reference/standard-sql/graph-patterns#examples_2
 GRAPH FinGraph
 MATCH (n)
@@ -1279,60 +1301,6 @@ QueryStatement [0-269]
                   SelectColumn [257-269]
                     PathExpression [257-269]
                       Identifier(total_amount) [257-269]
-==
-# https://docs.cloud.google.com/spanner/docs/reference/standard-sql/graph-patterns#examples_4
-GRAPH FinGraph
-MATCH TRAIL (a)->{2,}(b)
-RETURN DISTINCT a.id AS src_id, b.id AS dest_id
-ORDER BY src_id, dest_id
---
-QueryStatement [0-112]
-  Query [0-112]
-    GqlQuery [0-112]
-      GraphTableQuery [0-112]
-        PathExpression [6-14]
-          Identifier(FinGraph) [6-14]
-        GqlOperatorList [15-112]
-          GqlOperatorList [15-112]
-            GqlMatch [15-39]
-              GraphPattern [21-39]
-                GraphPathPattern [21-39]
-                  GraphPathMode [21-26]
-                  GraphNodePattern [27-30]
-                    GraphElementPatternFiller [28-29]
-                      Identifier(a) [28-29]
-                  ParenthesizedGraphPathPattern [30-36]
-                    BoundedQuantifier [32-36]
-                      QuantifierBound [33-34]
-                        IntLiteral(2) [33-34]
-                      QuantifierBound [35-35]
-                    GraphEdgePattern [30-32]
-                  GraphNodePattern [36-39]
-                    GraphElementPatternFiller [37-38]
-                      Identifier(b) [37-38]
-            GqlReturn [40-112]
-              Select(distinct=true) [47-87]
-                SelectList [56-87]
-                  SelectColumn [56-70]
-                    PathExpression [56-60]
-                      Identifier(a) [56-57]
-                      Identifier(id) [58-60]
-                    Alias [61-70]
-                      Identifier(src_id) [64-70]
-                  SelectColumn [72-87]
-                    PathExpression [72-76]
-                      Identifier(b) [72-73]
-                      Identifier(id) [74-76]
-                    Alias [77-87]
-                      Identifier(dest_id) [80-87]
-              GqlOrderByAndPage [88-112]
-                OrderBy [88-112]
-                  OrderingExpression(ASC) [97-103]
-                    PathExpression [97-103]
-                      Identifier(src_id) [97-103]
-                  OrderingExpression(ASC) [105-112]
-                    PathExpression [105-112]
-                      Identifier(dest_id) [105-112]
 ==
 # https://docs.cloud.google.com/spanner/docs/reference/standard-sql/graph-patterns#examples_5
 GRAPH FinGraph

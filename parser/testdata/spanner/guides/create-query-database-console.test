@@ -9,14 +9,13 @@ CREATE TABLE Singers (
   SingerId   INT64 NOT NULL,
   FirstName  STRING(1024),
   LastName   STRING(1024),
-  SingerInfo BYTES(MAX),
   BirthDate  DATE
 ) PRIMARY KEY(SingerId)
 --
-CreateTableStatement [0-172]
+CreateTableStatement [0-147]
   PathExpression [13-20]
     Identifier(Singers) [13-20]
-  TableElementList [21-150]
+  TableElementList [21-125]
     ColumnDefinition [25-50]
       Identifier(SingerId) [25-33]
       SimpleColumnSchema [36-50]
@@ -38,246 +37,235 @@ CreateTableStatement [0-172]
           Identifier(STRING) [92-98]
         TypeParameterList [98-103]
           IntLiteral(1024) [99-103]
-    ColumnDefinition [108-129]
-      Identifier(SingerInfo) [108-118]
-      SimpleColumnSchema [119-129]
-        PathExpression [119-124]
-          Identifier(BYTES) [119-124]
-        TypeParameterList [124-128]
-          MaxLiteral() [125-128]
-    ColumnDefinition [133-148]
-      Identifier(BirthDate) [133-142]
-      SimpleColumnSchema [144-148]
-        PathExpression [144-148]
-          Identifier(DATE) [144-148]
-  SpannerTableOptions [151-172]
-    PrimaryKey(ENFORCED) [151-172]
-      PrimaryKeyElementList [162-172]
-        PrimaryKeyElement(ASC) [163-171]
-          Identifier(SingerId) [163-171]
+    ColumnDefinition [108-123]
+      Identifier(BirthDate) [108-117]
+      SimpleColumnSchema [119-123]
+        PathExpression [119-123]
+          Identifier(DATE) [119-123]
+  SpannerTableOptions [126-147]
+    PrimaryKey(ENFORCED) [126-147]
+      PrimaryKeyElementList [137-147]
+        PrimaryKeyElement(ASC) [138-146]
+          Identifier(SingerId) [138-146]
 ==
 # https://docs.cloud.google.com/spanner/docs/create-query-database-console#insert_data
 -- Add new values in the VALUES clause in order of the column list.
   -- Each value must be type compatible with its associated column.
 INSERT INTO
   Singers (SingerId,
-    BirthDate,
     FirstName,
     LastName,
-    SingerInfo)
+    BirthDate)
 VALUES
   (1, -- type: INT64
-    NULL, -- type: DATE
     'Marc', -- type: STRING(1024)
     'Richards', -- type: STRING(1024)
-    NULL -- type: BYTES(MAX)
+    NULL -- type: DATE
     )
 THEN RETURN
   SingerId,
   FirstName,
   LastName,
-  SingerInfo,
   BirthDate
 --
-InsertStatement [136-462]
+InsertStatement [136-402]
   PathExpression [150-157]
     Identifier(Singers) [150-157]
-  InsertColumnList [158-228]
+  InsertColumnList [158-212]
     InsertColumnItem [159-167]
       Identifier(SingerId) [159-167]
     InsertColumnItem [173-182]
-      Identifier(BirthDate) [173-182]
-    InsertColumnItem [188-197]
-      Identifier(FirstName) [188-197]
-    InsertColumnItem [203-211]
-      Identifier(LastName) [203-211]
-    InsertColumnItem [217-227]
-      Identifier(SingerInfo) [217-227]
-  InsertValuesRowList [229-387]
-    InsertValuesRow [238-387]
-      IntLiteral(1) [239-240]
-      NullLiteral(NULL) [261-265]
-      StringLiteral [285-291]
-        StringLiteralComponent('Marc') [285-291]
-      StringLiteral [319-329]
-        StringLiteralComponent('Richards') [319-329]
-      NullLiteral(NULL) [357-361]
-  ReturningClause [388-462]
-    SelectList [402-462]
-      SelectColumn [402-410]
-        PathExpression [402-410]
-          Identifier(SingerId) [402-410]
-      SelectColumn [414-423]
-        PathExpression [414-423]
-          Identifier(FirstName) [414-423]
-      SelectColumn [427-435]
-        PathExpression [427-435]
-          Identifier(LastName) [427-435]
-      SelectColumn [439-449]
-        PathExpression [439-449]
-          Identifier(SingerInfo) [439-449]
-      SelectColumn [453-462]
-        PathExpression [453-462]
-          Identifier(BirthDate) [453-462]
+      Identifier(FirstName) [173-182]
+    InsertColumnItem [188-196]
+      Identifier(LastName) [188-196]
+    InsertColumnItem [202-211]
+      Identifier(BirthDate) [202-211]
+  InsertValuesRowList [213-341]
+    InsertValuesRow [222-341]
+      IntLiteral(1) [223-224]
+      StringLiteral [245-251]
+        StringLiteralComponent('Marc') [245-251]
+      StringLiteral [279-289]
+        StringLiteralComponent('Richards') [279-289]
+      NullLiteral(NULL) [317-321]
+  ReturningClause [342-402]
+    SelectList [356-402]
+      SelectColumn [356-364]
+        PathExpression [356-364]
+          Identifier(SingerId) [356-364]
+      SelectColumn [368-377]
+        PathExpression [368-377]
+          Identifier(FirstName) [368-377]
+      SelectColumn [381-389]
+        PathExpression [381-389]
+          Identifier(LastName) [381-389]
+      SelectColumn [393-402]
+        PathExpression [393-402]
+          Identifier(BirthDate) [393-402]
 ==
 # https://docs.cloud.google.com/spanner/docs/create-query-database-console#insert_data
 -- Add new values in the VALUES clause in order of the column list.
   -- Each value must be type compatible with its associated column.
 INSERT INTO
   Singers (SingerId,
-    BirthDate,
     FirstName,
     LastName,
-    SingerInfo)
+    BirthDate)
 VALUES
-  (3, -- type: INT64
-    NULL, -- type: DATE
-    'Kena', -- type: STRING(1024)
-    '', -- type: STRING(1024)
-    NULL -- type: BYTES(MAX)
+  (2, -- type: INT64
+    'Catalina', -- type: STRING(1024)
+    'Smith', -- type: STRING(1024)
+    NULL -- type: DATE
     )
+THEN RETURN
+  SingerId,
+  FirstName,
+  LastName,
+  BirthDate
 --
-InsertStatement [136-379]
+InsertStatement [136-403]
   PathExpression [150-157]
     Identifier(Singers) [150-157]
-  InsertColumnList [158-228]
+  InsertColumnList [158-212]
     InsertColumnItem [159-167]
       Identifier(SingerId) [159-167]
     InsertColumnItem [173-182]
-      Identifier(BirthDate) [173-182]
-    InsertColumnItem [188-197]
-      Identifier(FirstName) [188-197]
-    InsertColumnItem [203-211]
-      Identifier(LastName) [203-211]
-    InsertColumnItem [217-227]
-      Identifier(SingerInfo) [217-227]
-  InsertValuesRowList [229-379]
-    InsertValuesRow [238-379]
-      IntLiteral(3) [239-240]
-      NullLiteral(NULL) [261-265]
-      StringLiteral [285-291]
-        StringLiteralComponent('Kena') [285-291]
-      StringLiteral [319-321]
-        StringLiteralComponent('') [319-321]
-      NullLiteral(NULL) [349-353]
+      Identifier(FirstName) [173-182]
+    InsertColumnItem [188-196]
+      Identifier(LastName) [188-196]
+    InsertColumnItem [202-211]
+      Identifier(BirthDate) [202-211]
+  InsertValuesRowList [213-342]
+    InsertValuesRow [222-342]
+      IntLiteral(2) [223-224]
+      StringLiteral [245-255]
+        StringLiteralComponent('Catalina') [245-255]
+      StringLiteral [283-290]
+        StringLiteralComponent('Smith') [283-290]
+      NullLiteral(NULL) [318-322]
+  ReturningClause [343-403]
+    SelectList [357-403]
+      SelectColumn [357-365]
+        PathExpression [357-365]
+          Identifier(SingerId) [357-365]
+      SelectColumn [369-378]
+        PathExpression [369-378]
+          Identifier(FirstName) [369-378]
+      SelectColumn [382-390]
+        PathExpression [382-390]
+          Identifier(LastName) [382-390]
+      SelectColumn [394-403]
+        PathExpression [394-403]
+          Identifier(BirthDate) [394-403]
 ==
 # https://docs.cloud.google.com/spanner/docs/create-query-database-console#insert_data
--- Change values in the WHERE condition to match the inserted row.
-SELECT
-  *
-FROM
-  Singers
-WHERE
-  SingerId=3
+-- Add new values in the VALUES clause in order of the column list.
+  -- Each value must be type compatible with its associated column.
+INSERT INTO
+  Singers (SingerId,
+    FirstName,
+    LastName,
+    BirthDate)
+VALUES
+  (3, -- type: INT64
+    'Kena', -- type: STRING(1024)
+    '', -- type: STRING(1024)
+    NULL -- type: DATE
+    )
+THEN RETURN
+  SingerId,
+  FirstName,
+  LastName,
+  BirthDate
 --
-QueryStatement [67-111]
-  Query [67-111]
-    Select [67-111]
-      SelectList [76-77]
-        SelectColumn [76-77]
-          Star(*) [76-77]
-      FromClause [78-92]
-        TablePathExpression [85-92]
-          PathExpression [85-92]
-            Identifier(Singers) [85-92]
-      WhereClause [93-111]
-        BinaryExpression(=) [101-111]
-          PathExpression [101-109]
-            Identifier(SingerId) [101-109]
-          IntLiteral(3) [110-111]
+InsertStatement [136-394]
+  PathExpression [150-157]
+    Identifier(Singers) [150-157]
+  InsertColumnList [158-212]
+    InsertColumnItem [159-167]
+      Identifier(SingerId) [159-167]
+    InsertColumnItem [173-182]
+      Identifier(FirstName) [173-182]
+    InsertColumnItem [188-196]
+      Identifier(LastName) [188-196]
+    InsertColumnItem [202-211]
+      Identifier(BirthDate) [202-211]
+  InsertValuesRowList [213-333]
+    InsertValuesRow [222-333]
+      IntLiteral(3) [223-224]
+      StringLiteral [245-251]
+        StringLiteralComponent('Kena') [245-251]
+      StringLiteral [279-281]
+        StringLiteralComponent('') [279-281]
+      NullLiteral(NULL) [309-313]
+  ReturningClause [334-394]
+    SelectList [348-394]
+      SelectColumn [348-356]
+        PathExpression [348-356]
+          Identifier(SingerId) [348-356]
+      SelectColumn [360-369]
+        PathExpression [360-369]
+          Identifier(FirstName) [360-369]
+      SelectColumn [373-381]
+        PathExpression [373-381]
+          Identifier(LastName) [373-381]
+      SelectColumn [385-394]
+        PathExpression [385-394]
+          Identifier(BirthDate) [385-394]
 ==
 # https://docs.cloud.google.com/spanner/docs/create-query-database-console#edit_data
--- Change values in the SET clause to update the row where the WHERE condition is true.
-UPDATE
-  Singers
-SET
-  BirthDate='',
-  FirstName='Kena',
-  LastName='',
-  SingerInfo=''
-WHERE
-  SingerId=3
---
-UpdateStatement [88-194]
-  PathExpression [97-104]
-    Identifier(Singers) [97-104]
-  UpdateItemList [111-175]
-    UpdateItem [111-123]
-      UpdateSetValue [111-123]
-        PathExpression [111-120]
-          Identifier(BirthDate) [111-120]
-        StringLiteral [121-123]
-          StringLiteralComponent('') [121-123]
-    UpdateItem [127-143]
-      UpdateSetValue [127-143]
-        PathExpression [127-136]
-          Identifier(FirstName) [127-136]
-        StringLiteral [137-143]
-          StringLiteralComponent('Kena') [137-143]
-    UpdateItem [147-158]
-      UpdateSetValue [147-158]
-        PathExpression [147-155]
-          Identifier(LastName) [147-155]
-        StringLiteral [156-158]
-          StringLiteralComponent('') [156-158]
-    UpdateItem [162-175]
-      UpdateSetValue [162-175]
-        PathExpression [162-172]
-          Identifier(SingerInfo) [162-172]
-        StringLiteral [173-175]
-          StringLiteralComponent('') [173-175]
-  BinaryExpression(=) [184-194]
-    PathExpression [184-192]
-      Identifier(SingerId) [184-192]
-    IntLiteral(3) [193-194]
-==
-# https://docs.cloud.google.com/spanner/docs/create-query-database-console#edit_data
-SELECT
-  *
-FROM
-  Singers
-WHERE
-  SingerId=3
---
-QueryStatement [0-44]
-  Query [0-44]
-    Select [0-44]
-      SelectList [9-10]
-        SelectColumn [9-10]
-          Star(*) [9-10]
-      FromClause [11-25]
-        TablePathExpression [18-25]
-          PathExpression [18-25]
-            Identifier(Singers) [18-25]
-      WhereClause [26-44]
-        BinaryExpression(=) [34-44]
-          PathExpression [34-42]
-            Identifier(SingerId) [34-42]
-          IntLiteral(3) [43-44]
-==
-# https://docs.cloud.google.com/spanner/docs/create-query-database-console#edit_data
--- Change values in the SET clause to update the row where the WHERE condition is true.
 UPDATE
   Singers
 SET
   BirthDate='1961-04-01'
 WHERE
   SingerId=3
+THEN RETURN
+  SingerId,
+  FirstName,
+  LastName,
+  BirthDate
 --
-UpdateStatement [88-152]
-  PathExpression [97-104]
-    Identifier(Singers) [97-104]
-  UpdateItemList [111-133]
-    UpdateItem [111-133]
-      UpdateSetValue [111-133]
-        PathExpression [111-120]
-          Identifier(BirthDate) [111-120]
-        StringLiteral [121-133]
-          StringLiteralComponent('1961-04-01') [121-133]
-  BinaryExpression(=) [142-152]
-    PathExpression [142-150]
-      Identifier(SingerId) [142-150]
-    IntLiteral(3) [151-152]
+UpdateStatement [0-125]
+  PathExpression [9-16]
+    Identifier(Singers) [9-16]
+  UpdateItemList [23-45]
+    UpdateItem [23-45]
+      UpdateSetValue [23-45]
+        PathExpression [23-32]
+          Identifier(BirthDate) [23-32]
+        StringLiteral [33-45]
+          StringLiteralComponent('1961-04-01') [33-45]
+  BinaryExpression(=) [54-64]
+    PathExpression [54-62]
+      Identifier(SingerId) [54-62]
+    IntLiteral(3) [63-64]
+  ReturningClause [65-125]
+    SelectList [79-125]
+      SelectColumn [79-87]
+        PathExpression [79-87]
+          Identifier(SingerId) [79-87]
+      SelectColumn [91-100]
+        PathExpression [91-100]
+          Identifier(FirstName) [91-100]
+      SelectColumn [104-112]
+        PathExpression [104-112]
+          Identifier(LastName) [104-112]
+      SelectColumn [116-125]
+        PathExpression [116-125]
+          Identifier(BirthDate) [116-125]
+==
+# https://docs.cloud.google.com/spanner/docs/create-query-database-console#delete_data
+DELETE FROM Singers
+WHERE SingerId = 2
+--
+DeleteStatement [0-38]
+  PathExpression [12-19]
+    Identifier(Singers) [12-19]
+  BinaryExpression(=) [26-38]
+    PathExpression [26-34]
+      Identifier(SingerId) [26-34]
+    IntLiteral(2) [37-38]
 ==
 # https://docs.cloud.google.com/spanner/docs/create-query-database-console#run-query
 SELECT * FROM Singers

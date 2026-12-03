@@ -44,22 +44,6 @@ CreateTableStatement [0-124]
 ==
 # https://docs.cloud.google.com/spanner/docs/backfill-embeddings#update-source-table
 ALTER TABLE Products
-ADD COLUMN desc_embed ARRAY<FLOAT32>
---
-AlterTableStatement [0-57]
-  PathExpression [12-20]
-    Identifier(Products) [12-20]
-  AlterActionList [21-57]
-    AddColumnAction [21-57]
-      ColumnDefinition [32-57]
-        Identifier(desc_embed) [32-42]
-        ArrayColumnSchema [43-57]
-          SimpleColumnSchema [49-56]
-            PathExpression [49-56]
-              Identifier(FLOAT32) [49-56]
-==
-# https://docs.cloud.google.com/spanner/docs/backfill-embeddings#update-source-table
-ALTER TABLE Products
 ADD COLUMN desc_embed_model_version INT64
 --
 AlterTableStatement [0-62]

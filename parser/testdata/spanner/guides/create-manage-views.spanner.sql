@@ -7,12 +7,12 @@
 # (classified "spanner" in cmd/spanner-corpus/triage.txt). There is no
 # golden parse tree for these.
 
-# https://docs.cloud.google.com/spanner/docs/create-manage-views#grante-revoke-access
+# https://docs.cloud.google.com/spanner/docs/create-manage-views#grant-revoke-access
 # id 6ed82bd51f5f: GRANT/REVOKE for fine-grained access control (create-manage-views)
 # execute_query: INVALID_ARGUMENT: Syntax error: Expected "@" or "@@" or string literal but got identifier "ROLE" [at 1:37]
 GRANT SELECT ON VIEW SingerNames TO ROLE Analyst;
 
-# https://docs.cloud.google.com/spanner/docs/create-manage-views#grante-revoke-access
+# https://docs.cloud.google.com/spanner/docs/create-manage-views#grant-revoke-access
 # id 6591668a948f: GRANT/REVOKE for fine-grained access control (create-manage-views)
 # execute_query: INVALID_ARGUMENT: Syntax error: Expected "@" or "@@" or string literal but got identifier "ROLE" [at 1:40]
 REVOKE SELECT ON VIEW SingerNames FROM ROLE Analyst;

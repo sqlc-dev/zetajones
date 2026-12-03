@@ -16,8 +16,3 @@ ALTER INDEX AlbumsByAlbumTitle ADD STORED COLUMN MarketingBudget;
 # id 23425be4c4f6: ALTER INDEX ADD/DROP STORED COLUMN (secondary-indexes)
 # execute_query: INVALID_ARGUMENT: ALTER INDEX is not supported [at 1:7]
 ALTER INDEX AlbumsByAlbumTitle DROP STORED COLUMN MarketingBudget;
-
-# https://docs.cloud.google.com/spanner/docs/secondary-indexes#proto-indexing
-# id fe13330c8cf7: proto bundles (secondary-indexes)
-# execute_query: INVALID_ARGUMENT: Syntax error: Unexpected keyword PROTO [at 1:8]
-CREATE PROTO BUNDLE (googlesql.example.SingerInfo, googlesql.example.SingerInfo.Residence);
