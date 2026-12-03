@@ -186,14 +186,79 @@ func nodeString(n ast.Node) string {
 		return "TablePathExpression"
 	case *ast.TableSubquery:
 		return "TableSubquery"
+	case *ast.GroupRows:
+		return "GroupRows"
+	case *ast.InferredTypeColumnSchema:
+		return "InferredTypeColumnSchema"
 	case *ast.UnnestExpression:
 		return "UnnestExpression"
 	case *ast.ExpressionWithOptAlias:
 		return "ExpressionWithOptAlias"
 	case *ast.WithOffset:
 		return "WithOffset"
-	case *ast.ForSystemTime:
-		return "ForSystemTime"
+	case *ast.ForVersionClause:
+		return "ForVersionClause(version_type=" + t.VersionType + ")"
+	case *ast.AtVersionClause:
+		return "AtVersionClause"
+	case *ast.WithTimestamp:
+		return "WithTimestamp"
+	case *ast.GqlInsert:
+		return "GqlInsert"
+	case *ast.GraphInsertPathPattern:
+		return "GraphInsertPathPattern"
+	case *ast.GraphInsertNodePattern:
+		return "GraphInsertNodePattern"
+	case *ast.GraphInsertEdgePattern:
+		return "GraphInsertEdgePattern"
+	case *ast.GraphInsertElementPatternFiller:
+		return "GraphInsertElementPatternFiller"
+	case *ast.GqlSet:
+		return "GqlSet"
+	case *ast.GqlSetPropertyItem:
+		return "GqlSetPropertyItem"
+	case *ast.GqlSetAllPropertiesItem:
+		return "GqlSetAllPropertiesItem"
+	case *ast.GqlSetLabelItem:
+		return "GqlSetLabelItem"
+	case *ast.GqlRemove:
+		return "GqlRemove"
+	case *ast.GqlRemovePropertyItem:
+		return "GqlRemovePropertyItem"
+	case *ast.GqlRemoveLabelItem:
+		return "GqlRemoveLabelItem"
+	case *ast.GqlDelete:
+		if t.IsDetach {
+			return "GqlDelete(DETACH)"
+		}
+		return "GqlDelete(NODETACH)"
+	case *ast.GqlDeleteItem:
+		return "GqlDeleteItem"
+	case *ast.AlignOperator:
+		return "AlignOperator"
+	case *ast.AlignWithinClause:
+		return "AlignWithinClause"
+	case *ast.AlignWithinBoundExpr:
+		return "AlignWithinBoundExpr(" + t.BoundType + ")"
+	case *ast.AlignOriginExpression:
+		return "AlignOriginExpression"
+	case *ast.MetricsClause:
+		return "MetricsClause"
+	case *ast.PartitionByWithOptAlias:
+		return "PartitionByWithOptAlias"
+	case *ast.EstimatorFunctionCall:
+		return "EstimatorFunctionCall"
+	case *ast.PipeAlignOperator:
+		return "PipeAlignOperator"
+	case *ast.DeleteUsingClause:
+		return "DeleteUsingClause"
+	case *ast.InsertColumnList:
+		return "InsertColumnList"
+	case *ast.InsertColumnItem:
+		return "InsertColumnItem"
+	case *ast.InsertColumnUsingClause:
+		return "InsertColumnUsingClause"
+	case *ast.PathExpressionWithVersion:
+		return "PathExpressionWithVersion"
 	case *ast.ArrayConstructor:
 		return "ArrayConstructor"
 	case *ast.Join:
@@ -265,6 +330,8 @@ func nodeString(n ast.Node) string {
 		return "Collate"
 	case *ast.IndexItemList:
 		return "IndexItemList"
+	case *ast.IndexAutoColumns:
+		return "IndexAutoColumns(" + t.Image + ")"
 	case *ast.IndexAllColumns:
 		return "IndexAllColumns(" + t.Image + ")"
 	case *ast.IndexUnnestExpressionList:
@@ -355,9 +422,14 @@ func nodeString(n ast.Node) string {
 		}
 		return "DropRowAccessPolicyStatement"
 	case *ast.DropIndexStatement:
-		name := "DropSearchIndexStatement"
-		if t.Vector {
+		name := "DropIndexStatement"
+		switch t.Kind {
+		case "SEARCH":
+			name = "DropSearchIndexStatement"
+		case "VECTOR":
 			name = "DropVectorIndexStatement"
+		case "AI":
+			name = "DropAiIndexStatement"
 		}
 		if t.IsIfExists {
 			return name + "(is_if_exists)"
@@ -552,6 +624,22 @@ func nodeString(n ast.Node) string {
 		return "IntervalExpr"
 	case *ast.UnaryExpression:
 		return fmt.Sprintf("UnaryExpression(%s)", t.Op)
+	case *ast.ConcatExpr:
+		return "ConcatExpr"
+	case *ast.UnpackExpression:
+		return "UnpackExpression"
+	case *ast.ColumnListSpec:
+		return "ColumnListSpec"
+	case *ast.ExpressionList:
+		return "ExpressionList"
+	case *ast.ConnectionKeyValuePair:
+		return "ConnectionKeyValuePair"
+	case *ast.FunctionRefArg:
+		return "FunctionRefArg"
+	case *ast.ModelArg:
+		return "ModelArg"
+	case *ast.GraphClause:
+		return "GraphClause"
 	case *ast.BinaryExpression:
 		// See ASTBinaryExpression::GetSQLForOperator in parse_tree.cc for
 		// how is_not combines with the operator name.
@@ -641,6 +729,8 @@ func nodeString(n ast.Node) string {
 		return "BracedConstructorField"
 	case *ast.BracedConstructorLhs:
 		return "BracedConstructorLhs"
+	case *ast.BracedConstructorExtendedExpr:
+		return "BracedConstructorExtendedExpr"
 	case *ast.BracedConstructorFieldValue:
 		return "BracedConstructorFieldValue"
 	case *ast.FromQuery:
@@ -959,6 +1049,18 @@ func nodeString(n ast.Node) string {
 			return fmt.Sprintf("ExpressionSubquery(modifier=%s)", t.Modifier)
 		}
 		return "ExpressionSubquery"
+	case *ast.CreateLiveTableStatement:
+		var mods []string
+		if t.IsOrReplace {
+			mods = append(mods, "is_or_replace")
+		}
+		if t.IsIfNotExists {
+			mods = append(mods, "is_if_not_exists")
+		}
+		if len(mods) == 0 {
+			return "CreateLiveTableStatement"
+		}
+		return fmt.Sprintf("CreateLiveTableStatement(%s)", strings.Join(mods, ", "))
 	case *ast.CreateTableStatement:
 		var mods []string
 		switch t.Scope {
@@ -1001,6 +1103,14 @@ func nodeString(n ast.Node) string {
 		return fmt.Sprintf("CreateExternalTableStatement(%s)", strings.Join(mods, ", "))
 	case *ast.CreateEntityStatement:
 		var mods []string
+		switch t.Scope {
+		case "PRIVATE":
+			mods = append(mods, "is_private")
+		case "PUBLIC":
+			mods = append(mods, "is_public")
+		case "TEMP":
+			mods = append(mods, "is_temp")
+		}
 		if t.IsOrReplace {
 			mods = append(mods, "is_or_replace")
 		}
@@ -1224,7 +1334,7 @@ func nodeString(n ast.Node) string {
 	case *ast.CreateIndexStatement:
 		// The debug detail lists UNIQUE, then SEARCH or VECTOR, comma-separated;
 		// see ASTCreateIndexStatement::SingleNodeDebugString in parse_tree.cc.
-		if t.IsUnique || t.IsSearch || t.IsVector {
+		if t.IsUnique || t.IsSearch || t.IsVector || t.IsAI {
 			var parts []string
 			if t.IsUnique {
 				parts = append(parts, "UNIQUE")
@@ -1234,6 +1344,9 @@ func nodeString(n ast.Node) string {
 			}
 			if t.IsVector {
 				parts = append(parts, "VECTOR")
+			}
+			if t.IsAI {
+				parts = append(parts, "AI")
 			}
 			return "CreateIndexStatement(" + strings.Join(parts, ",") + ")"
 		}

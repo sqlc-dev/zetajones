@@ -19,7 +19,7 @@ import (
 // Release is the googlesql release used to generate golden output. It must
 // match the release the vendored parser/testdata files were taken from;
 // update both together.
-const Release = "2026.01.1"
+const Release = "2026.12.1"
 
 // binDir is where the downloaded binary is cached, relative to the repository
 // root (gitignored).

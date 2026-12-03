@@ -1210,6 +1210,32 @@ CREATE FUNCTION myfunc()
 RETURNS string REMOTE WITH CONNECTION `myconn-abc`
 ==
 
+# Remote function with key-value connection.
+create function myfunc ( ) returns string remote with connection (k1 = 'v1', k2 = 'v2');
+--
+CreateFunctionStatement [0-87] [create function...k2 = 'v2')]
+  FunctionDeclaration [16-26] [myfunc ( )]
+    PathExpression [16-22] [myfunc]
+      Identifier(myfunc) [16-22] [myfunc]
+    FunctionParameters [23-26] [( )]
+  SimpleType [35-41] [string]
+    PathExpression [35-41] [string]
+      Identifier(string) [35-41] [string]
+  WithConnectionClause [49-87] [with connection...k2 = 'v2')]
+    ConnectionClause [54-87] [connection...k2 = 'v2')]
+      ConnectionKeyValuePair [66-75] [k1 = 'v1']
+        Identifier(k1) [66-68] [k1]
+        StringLiteral [71-75] ['v1']
+          StringLiteralComponent('v1') [71-75] ['v1']
+      ConnectionKeyValuePair [77-86] [k2 = 'v2']
+        Identifier(k2) [77-79] [k2]
+        StringLiteral [82-86] ['v2']
+          StringLiteralComponent('v2') [82-86] ['v2']
+--
+CREATE FUNCTION myfunc()
+RETURNS string REMOTE WITH CONNECTION (k1 = 'v1', k2 = 'v2')
+==
+
 # Remote function with missing connection.
 create function myfunc ( ) returns string remote with connection;
 --
@@ -2051,4 +2077,64 @@ CreateFunctionStatement [0-70] [create function...) as   (1)]
 CREATE FUNCTION func(x FUNCTION<() -> INT64 > COLLATE 'und:ci')
 AS (
   1
+)
+==
+
+# Function-typed parameter marked NOT AGGREGATE in an aggregate function.
+create aggregate function my_agg(v INT64,
+    f FUNCTION<INT64->INT64> NOT AGGREGATE,
+    g FUNCTION<(INT64, INT64)->INT64> NOT AGGREGATE)
+as (g(SUM(f(v)), 0))
+--
+CreateFunctionStatement(is_aggregate=true) [0-159] [create aggregate...f(v)), 0))]
+  FunctionDeclaration [26-138] [my_agg(v INT64...AGGREGATE)]
+    PathExpression [26-32] [my_agg]
+      Identifier(my_agg) [26-32] [my_agg]
+    FunctionParameters [32-138] [(v INT64,...AGGREGATE)]
+      FunctionParameter [33-40] [v INT64]
+        Identifier(v) [33-34] [v]
+        SimpleType [35-40] [INT64]
+          PathExpression [35-40] [INT64]
+            Identifier(INT64) [35-40] [INT64]
+      FunctionParameter(is_not_aggregate=true) [46-84] [f FUNCTION...AGGREGATE]
+        Identifier(f) [46-47] [f]
+        FunctionType [48-70] [FUNCTION<INT64->INT64>]
+          FunctionTypeArgList [57-62] [INT64]
+            SimpleType [57-62] [INT64]
+              PathExpression [57-62] [INT64]
+                Identifier(INT64) [57-62] [INT64]
+          SimpleType [64-69] [INT64]
+            PathExpression [64-69] [INT64]
+              Identifier(INT64) [64-69] [INT64]
+      FunctionParameter(is_not_aggregate=true) [90-137] [g FUNCTION...AGGREGATE]
+        Identifier(g) [90-91] [g]
+        FunctionType [92-123] [FUNCTION<(...INT64)->INT64>]
+          FunctionTypeArgList [92-114] [FUNCTION<(INT64, INT64]
+            SimpleType [102-107] [INT64]
+              PathExpression [102-107] [INT64]
+                Identifier(INT64) [102-107] [INT64]
+            SimpleType [109-114] [INT64]
+              PathExpression [109-114] [INT64]
+                Identifier(INT64) [109-114] [INT64]
+          SimpleType [117-122] [INT64]
+            PathExpression [117-122] [INT64]
+              Identifier(INT64) [117-122] [INT64]
+  SqlFunctionBody [142-159] [(g(SUM(f(v)), 0))]
+    FunctionCall [143-158] [g(SUM(f(v)), 0)]
+      PathExpression [143-144] [g]
+        Identifier(g) [143-144] [g]
+      FunctionCall [145-154] [SUM(f(v))]
+        PathExpression [145-148] [SUM]
+          Identifier(SUM) [145-148] [SUM]
+        FunctionCall [149-153] [f(v)]
+          PathExpression [149-150] [f]
+            Identifier(f) [149-150] [f]
+          PathExpression [151-152] [v]
+            Identifier(v) [151-152] [v]
+      IntLiteral(0) [156-157] [0]
+--
+CREATE AGGREGATE FUNCTION my_agg(v INT64, f FUNCTION<(INT64) -> INT64 > NOT AGGREGATE, g FUNCTION<(INT64,
+INT64) -> INT64 > NOT AGGREGATE)
+AS (
+  g(SUM(f(v)), 0)
 )

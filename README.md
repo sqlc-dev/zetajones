@@ -6,7 +6,7 @@ Abstract Syntax Tree that matches the parse tree produced by the reference
 implementation, [google/googlesql](https://github.com/google/googlesql).
 
 > **Status:** the parser passes the entire upstream parser golden-test suite
-> (all ~4,700 cases from google/googlesql release 2026.01.1), byte-for-byte
+> (all ~5,100 cases from google/googlesql release 2026.12.1), byte-for-byte
 > including error messages and source positions.
 
 ## Installation
@@ -64,7 +64,7 @@ reused; the remaining nodes are defined in `ast/spanner.go`.
 ## How it is tested
 
 The test corpus in `parser/testdata/` is vendored directly from
-[google/googlesql](https://github.com/google/googlesql) (release 2026.01.1) —
+[google/googlesql](https://github.com/google/googlesql) (release 2026.12.1) —
 213 files containing thousands of test cases, each with the SQL input and the
 expected parse tree debug string as produced by ZetaSQL itself. The
 `internal/dump` package renders this parser's AST byte-for-byte in the same

@@ -86,6 +86,7 @@ func main() {
 	cacheDir := flag.String("cache", ".spanner-docs", "directory for downloaded HTML")
 	outDir := flag.String("out", filepath.Join("parser", "testdata", "spanner"), "output directory")
 	verbose := flag.Bool("v", false, "print the rejected statements dropped as fragments")
+	regolden := flag.Bool("regolden", false, "re-run the reference parser over the existing generated files instead of the docs (after a release bump, when the docs are unreachable)")
 	triagePath := flag.String("triage", filepath.Join("cmd", "spanner-corpus", "triage.txt"), "triage file")
 	flag.Parse()
 
@@ -107,6 +108,15 @@ func main() {
 		if len(selected) != len(names) {
 			fatalf("unknown page in -pages %q", *only)
 		}
+	}
+
+	if *regolden {
+		bin, err := refparse.EnsureBinary()
+		if err != nil {
+			fatalf("setting up execute_query: %v", err)
+		}
+		runRegolden(bin, *outDir, selected)
+		return
 	}
 
 	tri, err := loadTriage(*triagePath)

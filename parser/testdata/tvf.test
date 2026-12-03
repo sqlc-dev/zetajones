@@ -1529,6 +1529,39 @@ FROM
 
 ==
 
+# Valid "TABLE(path PARTITION BY ... ORDER BY ...)" syntax for table-valued function arguments.
+select * from tvf_one_relation_arg_with_fixed_output(table(keyvalue partition by key order by value desc))
+--
+QueryStatement [0-106] [select * from...value desc))]
+  Query [0-106] [select * from...value desc))]
+    Select [0-106] [select * from...value desc))]
+      SelectList [7-8] [*]
+        SelectColumn [7-8] [*]
+          Star(*) [7-8] [*]
+      FromClause [9-106] [from tvf_one_rela...lue desc))]
+        TVF [14-106] [tvf_one_relation_...lue desc))]
+          PathExpression [14-52] [tvf_one_relation_...xed_output]
+            Identifier(tvf_one_relation_arg_with_fixed_output) [14-52] [tvf_one_relation_...xed_output]
+          TVFArgument [53-105] [table(keyvalue...value desc)]
+            TableClause [53-105] [table(keyvalue...value desc)]
+              PathExpression [59-67] [keyvalue]
+                Identifier(keyvalue) [59-67] [keyvalue]
+              PartitionBy [68-84] [partition by key]
+                PathExpression [81-84] [key]
+                  Identifier(key) [81-84] [key]
+              OrderBy [85-104] [order by value desc]
+                OrderingExpression(DESC) [94-104] [value desc]
+                  PathExpression [94-99] [value]
+                    Identifier(value) [94-99] [value]
+--
+SELECT
+  *
+FROM
+  tvf_one_relation_arg_with_fixed_output(TABLE(keyvalue PARTITION BY key
+  ORDER BY value DESC))
+
+==
+
 # Valid "MODEL path" syntax for table-valued function arguments.
 select * from tvf_one_relation_arg_with_fixed_output(model keyvalue)
 --
@@ -1600,6 +1633,60 @@ SELECT
   *
 FROM
   tvf_one_relation_arg_with_fixed_output(CONNECTION keyvalue)
+
+==
+
+# Valid "CONNECTION (key = value, ...)" syntax for table-valued function arguments.
+select * from tvf_one_relation_arg_with_fixed_output(connection (k1 = 'v1', k2 = 123))
+--
+QueryStatement [0-86] [select * from...k2 = 123))]
+  Query [0-86] [select * from...k2 = 123))]
+    Select [0-86] [select * from...k2 = 123))]
+      SelectList [7-8] [*]
+        SelectColumn [7-8] [*]
+          Star(*) [7-8] [*]
+      FromClause [9-86] [from tvf_one_rela...k2 = 123))]
+        TVF [14-86] [tvf_one_relation_...k2 = 123))]
+          PathExpression [14-52] [tvf_one_relation_...xed_output]
+            Identifier(tvf_one_relation_arg_with_fixed_output) [14-52] [tvf_one_relation_...xed_output]
+          TVFArgument [53-85] [connection...k2 = 123)]
+            ConnectionClause [53-85] [connection...k2 = 123)]
+              ConnectionKeyValuePair [65-74] [k1 = 'v1']
+                Identifier(k1) [65-67] [k1]
+                StringLiteral [70-74] ['v1']
+                  StringLiteralComponent('v1') [70-74] ['v1']
+              ConnectionKeyValuePair [76-84] [k2 = 123]
+                Identifier(k2) [76-78] [k2]
+                IntLiteral(123) [81-84] [123]
+--
+SELECT
+  *
+FROM
+  tvf_one_relation_arg_with_fixed_output(CONNECTION (k1 = 'v1', k2 = 123))
+==
+
+# Valid "GRAPH path" syntax for table-valued function arguments.
+select * from tvf_one_relation_arg_with_fixed_output(graph graph_name)
+--
+QueryStatement [0-70] [select * from...graph_name)]
+  Query [0-70] [select * from...graph_name)]
+    Select [0-70] [select * from...graph_name)]
+      SelectList [7-8] [*]
+        SelectColumn [7-8] [*]
+          Star(*) [7-8] [*]
+      FromClause [9-70] [from tvf_one_rela...raph_name)]
+        TVF [14-70] [tvf_one_relation_...raph_name)]
+          PathExpression [14-52] [tvf_one_relation_...xed_output]
+            Identifier(tvf_one_relation_arg_with_fixed_output) [14-52] [tvf_one_relation_...xed_output]
+          TVFArgument [53-69] [graph graph_name]
+            GraphClause [53-69] [graph graph_name]
+              PathExpression [59-69] [graph_name]
+                Identifier(graph_name) [59-69] [graph_name]
+--
+SELECT
+  *
+FROM
+  tvf_one_relation_arg_with_fixed_output(GRAPH graph_name)
 
 ==
 
@@ -1682,6 +1769,73 @@ SELECT
   *
 FROM
   tvf_one_relation_arg_with_fixed_output(CONNECTION a.b.c)
+==
+
+# Valid "GRAPH path" syntax for table-valued function arguments with multiple
+# elements in the path.
+select * from tvf_one_relation_arg_with_fixed_output(graph a.b.c)
+--
+QueryStatement [0-65] [select * from...graph a.b.c)]
+  Query [0-65] [select * from...graph a.b.c)]
+    Select [0-65] [select * from...graph a.b.c)]
+      SelectList [7-8] [*]
+        SelectColumn [7-8] [*]
+          Star(*) [7-8] [*]
+      FromClause [9-65] [from tvf_one_rela...aph a.b.c)]
+        TVF [14-65] [tvf_one_relation_...aph a.b.c)]
+          PathExpression [14-52] [tvf_one_relation_...xed_output]
+            Identifier(tvf_one_relation_arg_with_fixed_output) [14-52] [tvf_one_relation_...xed_output]
+          TVFArgument [53-64] [graph a.b.c]
+            GraphClause [53-64] [graph a.b.c]
+              PathExpression [59-64] [a.b.c]
+                Identifier(a) [59-60] [a]
+                Identifier(b) [61-62] [b]
+                Identifier(c) [63-64] [c]
+--
+SELECT
+  *
+FROM
+  tvf_one_relation_arg_with_fixed_output(GRAPH a.b.c)
+==
+
+# Valid TVF with multiple argument types.
+select * from tvf_one_relation_arg_with_fixed_output(graph graph, model model, graph a.b.c, table d.e.f)
+--
+QueryStatement [0-104] [select * from...table d.e.f)]
+  Query [0-104] [select * from...table d.e.f)]
+    Select [0-104] [select * from...table d.e.f)]
+      SelectList [7-8] [*]
+        SelectColumn [7-8] [*]
+          Star(*) [7-8] [*]
+      FromClause [9-104] [from tvf_one_rela...ble d.e.f)]
+        TVF [14-104] [tvf_one_relation_...ble d.e.f)]
+          PathExpression [14-52] [tvf_one_relation_...xed_output]
+            Identifier(tvf_one_relation_arg_with_fixed_output) [14-52] [tvf_one_relation_...xed_output]
+          TVFArgument [53-64] [graph graph]
+            GraphClause [53-64] [graph graph]
+              PathExpression [59-64] [graph]
+                Identifier(graph) [59-64] [graph]
+          TVFArgument [66-77] [model model]
+            ModelClause [66-77] [model model]
+              PathExpression [72-77] [model]
+                Identifier(model) [72-77] [model]
+          TVFArgument [79-90] [graph a.b.c]
+            GraphClause [79-90] [graph a.b.c]
+              PathExpression [85-90] [a.b.c]
+                Identifier(a) [85-86] [a]
+                Identifier(b) [87-88] [b]
+                Identifier(c) [89-90] [c]
+          TVFArgument [92-103] [table d.e.f]
+            TableClause [92-103] [table d.e.f]
+              PathExpression [98-103] [d.e.f]
+                Identifier(d) [98-99] [d]
+                Identifier(e) [100-101] [e]
+                Identifier(f) [102-103] [f]
+--
+SELECT
+  *
+FROM
+  tvf_one_relation_arg_with_fixed_output(GRAPH graph, MODEL model, GRAPH a.b.c, TABLE d.e.f)
 ==
 
 # "TABLE path" is not currently supported as a stand-alone query.
@@ -2765,3 +2919,216 @@ SELECT
   *
 FROM
   tvf() AS t PIVOT(sum(a) FOR b IN (1, 2, 3)) AS p
+==
+
+# Positional lambda arguments of different arities in a TVF call.
+select * from mytvf(TABLE t, x -> x + 1, (x, y) -> x + y, () -> 1)
+--
+QueryStatement [0-66] [select * from..., () -> 1)]
+  Query [0-66] [select * from..., () -> 1)]
+    Select [0-66] [select * from..., () -> 1)]
+      SelectList [7-8] [*]
+        SelectColumn [7-8] [*]
+          Star(*) [7-8] [*]
+      FromClause [9-66] [from mytvf..., () -> 1)]
+        TVF [14-66] [mytvf(TABLE..., () -> 1)]
+          PathExpression [14-19] [mytvf]
+            Identifier(mytvf) [14-19] [mytvf]
+          TVFArgument [20-27] [TABLE t]
+            TableClause [20-27] [TABLE t]
+              PathExpression [26-27] [t]
+                Identifier(t) [26-27] [t]
+          TVFArgument [29-39] [x -> x + 1]
+            Lambda [29-39] [x -> x + 1]
+              PathExpression [29-30] [x]
+                Identifier(x) [29-30] [x]
+              BinaryExpression(+) [34-39] [x + 1]
+                PathExpression [34-35] [x]
+                  Identifier(x) [34-35] [x]
+                IntLiteral(1) [38-39] [1]
+          TVFArgument [41-56] [(x, y) -> x + y]
+            Lambda [41-56] [(x, y) -> x + y]
+              StructConstructorWithParens [41-47] [(x, y)]
+                PathExpression [42-43] [x]
+                  Identifier(x) [42-43] [x]
+                PathExpression [45-46] [y]
+                  Identifier(y) [45-46] [y]
+              BinaryExpression(+) [51-56] [x + y]
+                PathExpression [51-52] [x]
+                  Identifier(x) [51-52] [x]
+                PathExpression [55-56] [y]
+                  Identifier(y) [55-56] [y]
+          TVFArgument [58-65] [() -> 1]
+            Lambda [58-65] [() -> 1]
+              StructConstructorWithParens [58-60] [()]
+              IntLiteral(1) [64-65] [1]
+--
+SELECT
+  *
+FROM
+  mytvf(TABLE t, (x) -> x + 1, (x, y) -> x + y, () -> 1)
+==
+
+# Positional FUNCTION reference arguments in a TVF call.
+select * from mytvf(FUNCTION p, FUNCTION a.b.c)
+--
+QueryStatement [0-47] [select * from...UNCTION a.b.c)]
+  Query [0-47] [select * from...UNCTION a.b.c)]
+    Select [0-47] [select * from...UNCTION a.b.c)]
+      SelectList [7-8] [*]
+        SelectColumn [7-8] [*]
+          Star(*) [7-8] [*]
+      FromClause [9-47] [from mytvf...FUNCTION a.b.c)]
+        TVF [14-47] [mytvf(FUNCTION...NCTION a.b.c)]
+          PathExpression [14-19] [mytvf]
+            Identifier(mytvf) [14-19] [mytvf]
+          TVFArgument [20-30] [FUNCTION p]
+            FunctionRefArg [20-30] [FUNCTION p]
+              PathExpression [29-30] [p]
+                Identifier(p) [29-30] [p]
+          TVFArgument [32-46] [FUNCTION a.b.c]
+            FunctionRefArg [32-46] [FUNCTION a.b.c]
+              PathExpression [41-46] [a.b.c]
+                Identifier(a) [41-42] [a]
+                Identifier(b) [43-44] [b]
+                Identifier(c) [45-46] [c]
+--
+SELECT
+  *
+FROM
+  mytvf(FUNCTION p, FUNCTION a.b.c)
+==
+
+# Named lambda and named FUNCTION reference arguments in a TVF call, mixed
+# with positional ones.
+select * from mytvf(x -> x > 0, FUNCTION p, f => (x, y) -> x * y,
+                    g => FUNCTION q)
+--
+QueryStatement [0-102] [select * from...FUNCTION q)]
+  Query [0-102] [select * from...FUNCTION q)]
+    Select [0-102] [select * from...FUNCTION q)]
+      SelectList [7-8] [*]
+        SelectColumn [7-8] [*]
+          Star(*) [7-8] [*]
+      FromClause [9-102] [from mytvf...FUNCTION q)]
+        TVF [14-102] [mytvf(x ->...FUNCTION q)]
+          PathExpression [14-19] [mytvf]
+            Identifier(mytvf) [14-19] [mytvf]
+          TVFArgument [20-30] [x -> x > 0]
+            Lambda [20-30] [x -> x > 0]
+              PathExpression [20-21] [x]
+                Identifier(x) [20-21] [x]
+              BinaryExpression(>) [25-30] [x > 0]
+                PathExpression [25-26] [x]
+                  Identifier(x) [25-26] [x]
+                IntLiteral(0) [29-30] [0]
+          TVFArgument [32-42] [FUNCTION p]
+            FunctionRefArg [32-42] [FUNCTION p]
+              PathExpression [41-42] [p]
+                Identifier(p) [41-42] [p]
+          TVFArgument [44-64] [f => (x, y) -> x * y]
+            NamedArgument [44-64] [f => (x, y) -> x * y]
+              Identifier(f) [44-45] [f]
+              Lambda [49-64] [(x, y) -> x * y]
+                StructConstructorWithParens [49-55] [(x, y)]
+                  PathExpression [50-51] [x]
+                    Identifier(x) [50-51] [x]
+                  PathExpression [53-54] [y]
+                    Identifier(y) [53-54] [y]
+                BinaryExpression(*) [59-64] [x * y]
+                  PathExpression [59-60] [x]
+                    Identifier(x) [59-60] [x]
+                  PathExpression [63-64] [y]
+                    Identifier(y) [63-64] [y]
+          TVFArgument [86-101] [g => FUNCTION q]
+            NamedArgument [86-101] [g => FUNCTION q]
+              Identifier(g) [86-87] [g]
+              FunctionRefArg [91-101] [FUNCTION q]
+                PathExpression [100-101] [q]
+                  Identifier(q) [100-101] [q]
+--
+SELECT
+  *
+FROM
+  mytvf((x) -> x > 0, FUNCTION p, f  => (x, y) -> x * y, g  => FUNCTION q)
+==
+
+# FUNCTION is a non-reserved keyword, so a bare FUNCTION without a function name
+# is parsed as an identifier expression rather than a FUNCTION reference.
+select * from mytvf(FUNCTION)
+--
+QueryStatement [0-29] [select * from mytvf(FUNCTION)]
+  Query [0-29] [select * from mytvf(FUNCTION)]
+    Select [0-29] [select * from mytvf(FUNCTION)]
+      SelectList [7-8] [*]
+        SelectColumn [7-8] [*]
+          Star(*) [7-8] [*]
+      FromClause [9-29] [from mytvf(FUNCTION)]
+        TVF [14-29] [mytvf(FUNCTION)]
+          PathExpression [14-19] [mytvf]
+            Identifier(mytvf) [14-19] [mytvf]
+          TVFArgument [20-28] [FUNCTION]
+            PathExpression [20-28] [FUNCTION]
+              Identifier(`FUNCTION`) [20-28] [FUNCTION]
+--
+SELECT
+  *
+FROM
+  mytvf(`FUNCTION`)
+==
+
+# Parenthesized lambdas are not valid TVF arguments.
+select * from mytvf((x -> x + 1))
+--
+ERROR: Syntax error: Expected "," but got "->" [at 1:24]
+select * from mytvf((x -> x + 1))
+                       ^
+==
+
+SELECT *
+FROM
+  TVF(
+    TABLE t AT (version => 1),
+    TABLE (t AT (version => 1) PARTITION BY k ORDER BY k));
+--
+QueryStatement [0-110] [SELECT * FROM...ORDER BY k))]
+  Query [0-110] [SELECT * FROM...ORDER BY k))]
+    Select [0-110] [SELECT * FROM...ORDER BY k))]
+      SelectList [7-8] [*]
+        SelectColumn [7-8] [*]
+          Star(*) [7-8] [*]
+      FromClause [9-110] [FROM   TVF...ORDER BY k))]
+        TVF [16-110] [TVF(     TABLE...ORDER BY k))]
+          PathExpression [16-19] [TVF]
+            Identifier(TVF) [16-19] [TVF]
+          TVFArgument [25-50] [TABLE t AT (version => 1)]
+            TableClause [25-50] [TABLE t AT (version => 1)]
+              PathExpressionWithVersion [31-50] [t AT (version => 1)]
+                PathExpression [31-32] [t]
+                  Identifier(t) [31-32] [t]
+                AtVersionClause [33-50] [AT (version => 1)]
+                  NamedArgument [37-49] [version => 1]
+                    Identifier(version) [37-44] [version]
+                    IntLiteral(1) [48-49] [1]
+          TVFArgument [56-109] [TABLE (t AT...ORDER BY k)]
+            TableClause [56-109] [TABLE (t AT...ORDER BY k)]
+              PathExpressionWithVersion [63-82] [t AT (version => 1)]
+                PathExpression [63-64] [t]
+                  Identifier(t) [63-64] [t]
+                AtVersionClause [65-82] [AT (version => 1)]
+                  NamedArgument [69-81] [version => 1]
+                    Identifier(version) [69-76] [version]
+                    IntLiteral(1) [80-81] [1]
+              PartitionBy [83-97] [PARTITION BY k]
+                PathExpression [96-97] [k]
+                  Identifier(k) [96-97] [k]
+              OrderBy [98-108] [ORDER BY k]
+                OrderingExpression(ASC) [107-108] [k]
+                  PathExpression [107-108] [k]
+                    Identifier(k) [107-108] [k]
+--
+SELECT
+  *
+FROM
+  TVF(TABLE t AT (version  => 1), TABLE(t AT (version  => 1) PARTITION BY k
+  ORDER BY k))

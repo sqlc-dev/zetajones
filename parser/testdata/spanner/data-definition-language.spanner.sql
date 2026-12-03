@@ -84,9 +84,3 @@ CREATE VECTOR INDEX Singer_vector_index ON Singers(embedding)
 STORING (genre)
 WHERE embedding IS NOT NULL
 OPTIONS(distance_type = 'COSINE', tree_depth = 3, num_branches = 1000, num_leaves = 1000000);
-
-# https://docs.cloud.google.com/spanner/docs/reference/standard-sql/data-definition-language#examples_6
-# id 87cc4f015ea6: vector index clauses (data-definition-language)
-# execute_query: INVALID_ARGUMENT: Syntax error: Expected keyword COLUMN but got keyword STORED [at 2:6]
-ALTER VECTOR INDEX Singer_vector_index
-DROP STORED COLUMN genre;

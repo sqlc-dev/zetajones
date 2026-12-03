@@ -36,7 +36,7 @@ func (p *parser) parsePostfixTableOperators(node ast.Node) (ast.Node, error) {
 	// parenthesized join (which falls through to an "Expected end of input"
 	// error at the enclosing level).
 	switch node.(type) {
-	case *ast.TablePathExpression, *ast.TableSubquery, *ast.TVF:
+	case *ast.TablePathExpression, *ast.TableSubquery, *ast.TVF, *ast.GroupRows:
 		if isKeyword(p.peek(), "PIVOT") || isKeyword(p.peek(), "UNPIVOT") {
 			clause, err := p.parsePivotOrUnpivotClause()
 			if err != nil {
@@ -50,14 +50,23 @@ func (p *parser) parsePostfixTableOperators(node ast.Node) (ast.Node, error) {
 			// A PIVOT/UNPIVOT clause and FOR SYSTEM TIME AS OF cannot be
 			// combined on a table path expression; see table_path_expression
 			// in googlesql.tm.
-			if _, ok := node.(*ast.TablePathExpression); ok &&
-				isKeyword(p.peek(), "FOR") &&
-				(isKeyword(p.peekAt(1), "SYSTEM") || isKeyword(p.peekAt(1), "SYSTEM_TIME")) {
-				kind := "PIVOT"
-				if _, ok := clause.(*ast.UnpivotClause); ok {
-					kind = "UNPIVOT"
+			if _, ok := node.(*ast.TablePathExpression); ok && isKeyword(p.peek(), "FOR") {
+				var what string
+				switch next := p.peekAt(1); {
+				case isKeyword(next, "SYSTEM"), isKeyword(next, "SYSTEM_TIME"):
+					what = "SYSTEM TIME"
+				case isKeyword(next, "TIMESTAMP"):
+					what = "TIMESTAMP"
+				case isKeyword(next, "VERSION"):
+					what = "VERSION"
 				}
-				return nil, p.errorf(p.peek().Pos, "Syntax error: %s and FOR SYSTEM TIME AS OF may not be combined", kind)
+				if what != "" {
+					kind := "PIVOT"
+					if _, ok := clause.(*ast.UnpivotClause); ok {
+						kind = "UNPIVOT"
+					}
+					return nil, p.errorf(p.peek().Pos, "Syntax error: %s and FOR %s AS OF may not be combined", kind, what)
+				}
 			}
 			node = attachPostfixOperator(node, clause)
 		}
@@ -70,6 +79,8 @@ func (p *parser) parsePostfixTableOperators(node ast.Node) (ast.Node, error) {
 			clause, err = p.parseMatchRecognizeClause()
 		case isKeyword(p.peek(), "TABLESAMPLE"):
 			clause, err = p.parseSampleClause(false)
+		case isKeyword(p.peek(), "ALIGN") && p.peekAt(1).Kind == token.LPAREN:
+			clause, err = p.parseAlignOperator()
 		default:
 			return node, nil
 		}
@@ -97,6 +108,9 @@ func attachPostfixOperator(node ast.Node, clause ast.Node) ast.Node {
 		t.PostfixOperators = append(t.PostfixOperators, clause)
 		t.Stop = clause.End()
 	case *ast.ParenthesizedJoin:
+		t.PostfixOperators = append(t.PostfixOperators, clause)
+		t.Stop = clause.End()
+	case *ast.GroupRows:
 		t.PostfixOperators = append(t.PostfixOperators, clause)
 		t.Stop = clause.End()
 	case *ast.GraphTableQuery:
@@ -866,7 +880,7 @@ func (p *parser) parseUnpivotClause() (ast.Node, error) {
 	if _, err := p.expect(token.LPAREN, `"("`); err != nil {
 		return nil, err
 	}
-	columns, err := p.parsePathExpressionListWithOptParens()
+	columns, err := p.parseUnpivotColumnListWithOptParens(false)
 	if err != nil {
 		return nil, err
 	}
@@ -919,17 +933,28 @@ func (p *parser) parseUnpivotPathExpression() (*ast.PathExpression, error) {
 	return p.parsePathExpression()
 }
 
-// parsePathExpressionList parses a comma-separated list of path expressions;
-// see path_expression_list in googlesql.tm.
-func (p *parser) parsePathExpressionList() (*ast.PathExpressionList, error) {
-	list := &ast.PathExpressionList{Span: span(p.peek().Pos, 0)}
+// parseUnpivotColumnList parses a comma-separated list of unpivot column
+// items (path expressions or "**" unpack expressions); see
+// unpivot_in_columm_list in googlesql.tm.
+func (p *parser) parseUnpivotColumnList() (*ast.ExpressionList, error) {
+	list := &ast.ExpressionList{Span: span(p.peek().Pos, 0)}
 	for {
-		path, err := p.parseUnpivotPathExpression()
-		if err != nil {
-			return nil, err
+		var item ast.Node
+		if p.peek().Kind == token.UNPACK {
+			unpack, err := p.parseUnpackExpression()
+			if err != nil {
+				return nil, err
+			}
+			item = unpack
+		} else {
+			path, err := p.parseUnpivotPathExpression()
+			if err != nil {
+				return nil, err
+			}
+			item = path
 		}
-		list.Paths = append(list.Paths, path)
-		list.Stop = path.End()
+		list.Exprs = append(list.Exprs, item)
+		list.Stop = p.extEnd(item)
 		if p.peek().Kind != token.COMMA {
 			break
 		}
@@ -938,23 +963,32 @@ func (p *parser) parsePathExpressionList() (*ast.PathExpressionList, error) {
 	return list, nil
 }
 
-// parsePathExpressionListWithOptParens parses either "( path_expression_list
+// parseUnpivotColumnListWithOptParens parses either "( unpivot_in_columm_list
 // )" or a single bare path expression; the list's span excludes the optional
-// surrounding parentheses. See path_expression_list_with_opt_parens in
-// googlesql.tm.
-func (p *parser) parsePathExpressionListWithOptParens() (*ast.PathExpressionList, error) {
+// surrounding parentheses. With allowUnpack, a bare "**" unpack expression is
+// also accepted (the unpivot_in_item form). See
+// unpivot_in_columm_list_with_opt_parens and
+// unpivot_value_columm_list_with_opt_parens in googlesql.tm.
+func (p *parser) parseUnpivotColumnListWithOptParens(allowUnpack bool) (*ast.ExpressionList, error) {
 	if p.peek().Kind == token.LPAREN {
 		p.advance() // (
-		list, err := p.parsePathExpressionList()
+		list, err := p.parseUnpivotColumnList()
 		if err != nil {
 			return nil, err
 		}
-		// After each path the list continues with "," or closes with ")".
+		// After each item the list continues with "," or closes with ")".
 		if p.peek().Kind != token.RPAREN {
-			return nil, p.errorf(p.peek().Pos, `Syntax error: Expected ")" or "," but got %s`, describeToken(p.peek()))
+			return nil, p.errorf(p.peek().Pos, `Syntax error: Expected ")" but got %s`, describeToken(p.peek()))
 		}
 		p.advance() // )
 		return list, nil
+	}
+	if allowUnpack && p.peek().Kind == token.UNPACK {
+		unpack, err := p.parseUnpackExpression()
+		if err != nil {
+			return nil, err
+		}
+		return &ast.ExpressionList{Span: span(unpack.Pos(), p.extEnd(unpack)), Exprs: []ast.Node{unpack}}, nil
 	}
 	// The unparenthesized form is a single path expression, not a
 	// comma-separated list.
@@ -962,7 +996,7 @@ func (p *parser) parsePathExpressionListWithOptParens() (*ast.PathExpressionList
 	if err != nil {
 		return nil, err
 	}
-	return &ast.PathExpressionList{Span: span(path.Pos(), path.End()), Paths: []*ast.PathExpression{path}}, nil
+	return &ast.ExpressionList{Span: span(path.Pos(), path.End()), Exprs: []ast.Node{path}}, nil
 }
 
 // parseUnpivotInItemList parses "( unpivot_in_item , ... )"; its span
@@ -973,18 +1007,23 @@ func (p *parser) parseUnpivotInItemList() (*ast.UnpivotInItemList, error) {
 		return nil, err
 	}
 	list := &ast.UnpivotInItemList{Span: span(lparen.Pos, 0)}
+	want := `")"`
 	for {
+		isUnpack := p.peek().Kind == token.UNPACK
 		item, err := p.parseUnpivotInItem()
 		if err != nil {
 			return nil, err
 		}
 		list.Items = append(list.Items, item)
 		if p.peek().Kind != token.COMMA {
+			if isUnpack {
+				want = `")" or ","`
+			}
 			break
 		}
 		p.advance() // ,
 	}
-	rparen, err := p.expect(token.RPAREN, `")"`)
+	rparen, err := p.expect(token.RPAREN, want)
 	if err != nil {
 		return nil, err
 	}
@@ -997,11 +1036,17 @@ func (p *parser) parseUnpivotInItemList() (*ast.UnpivotInItemList, error) {
 // column list. See unpivot_in_item in googlesql.tm.
 func (p *parser) parseUnpivotInItem() (*ast.UnpivotInItem, error) {
 	start := p.peek().Pos
-	columns, err := p.parsePathExpressionListWithOptParens()
+	isUnpack := p.peek().Kind == token.UNPACK
+	columns, err := p.parseUnpivotColumnListWithOptParens(true)
 	if err != nil {
 		return nil, err
 	}
 	item := &ast.UnpivotInItem{Span: span(start, p.prevEnd()), Columns: columns}
+	if isUnpack {
+		// "unpack_expression" alone is an item without a label; see
+		// unpivot_in_item in googlesql.tm.
+		return item, nil
+	}
 	label, err := p.parseOptionalUnpivotInItemLabel()
 	if err != nil {
 		return nil, err

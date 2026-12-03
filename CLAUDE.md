@@ -43,7 +43,7 @@ then commit the updated `.metadata.json` files along with your code changes.
 ## Test Structure
 
 `parser/testdata/*.test` files are vendored unmodified from
-[google/googlesql](https://github.com/google/googlesql) release 2026.01.1
+[google/googlesql](https://github.com/google/googlesql) release 2026.12.1
 (`googlesql/parser/testdata/`). Each file contains cases separated by `==`
 lines; each case has the SQL input, the expected parse tree (or `ERROR:`
 message), and the expected unparse output, separated by `--` lines. See
@@ -93,6 +93,12 @@ sidecars:
 go run ./cmd/spanner-corpus
 go test ./parser -check-parse
 ```
+
+After bumping the reference release when the docs are unreachable,
+`go run ./cmd/spanner-corpus -regolden` re-runs the new reference over the
+statements already in the generated files (no download) and moves any
+Spanner-only statement it now accepts into the golden cases; drop that
+statement's `triage.txt` entry, then run check-parse as above.
 
 `go run ./cmd/spanner-corpus -discover` lists guide pages with GoogleSQL
 examples that `pages.go` does not include yet. Do not hand-edit generated

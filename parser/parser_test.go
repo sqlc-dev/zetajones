@@ -21,6 +21,12 @@ import (
 //	go test ./parser -check-parse -v 2>&1 | grep "PARSE PASSES NOW"
 var checkParse = flag.Bool("check-parse", false, "Run parse_todo cases and update metadata for ones that now pass")
 
+// runTodo runs parse_todo cases as ordinary subtests, so their mismatches are
+// reported; use with -run to inspect one file's remaining cases:
+//
+//	go test ./parser -run-todo -run 'TestParser/time_travel$'
+var runTodo = flag.Bool("run-todo", false, "Run parse_todo cases as ordinary subtests and report their mismatches")
+
 // newlineRange matches a DebugString location range like "[12-34]". The
 // reference driver ignores these when comparing outputs across newline
 // conventions, because \r\n shifts every byte offset relative to \n.
@@ -238,7 +244,7 @@ func testFile(t *testing.T, path string) {
 				delete(meta.ParseTodo, name)
 				changed = true
 			}
-		case isTodo:
+		case isTodo && !*runTodo:
 			// Not implemented yet; skip silently.
 		default:
 			c := c
@@ -301,7 +307,7 @@ func testFile(t *testing.T, path string) {
 			// been migrated yet (run `go test ./parser -check-parse`); skip it
 			// so the run does not regress. Otherwise run each expansion with the
 			// usual per-expansion todo semantics.
-			if meta.Alternations[name] {
+			if meta.Alternations[name] && !*runTodo {
 				continue
 			}
 			for _, child := range c.AltCases {
