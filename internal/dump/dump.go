@@ -556,6 +556,8 @@ func nodeString(n ast.Node) string {
 		return "IntervalExpr"
 	case *ast.UnaryExpression:
 		return fmt.Sprintf("UnaryExpression(%s)", t.Op)
+	case *ast.ConcatExpr:
+		return "ConcatExpr"
 	case *ast.BinaryExpression:
 		// See ASTBinaryExpression::GetSQLForOperator in parse_tree.cc for
 		// how is_not combines with the operator name.

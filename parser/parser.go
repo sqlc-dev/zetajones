@@ -12897,6 +12897,23 @@ func (p *parser) parseBinaryLevel(matches func(token.Token) (string, bool), next
 		if err != nil {
 			return nil, err
 		}
+		if op == "||" {
+			// "a || b || c" is a single ConcatExpr with three operands unless
+			// the left operand is parenthesized; see the "||" rule in
+			// googlesql.tm.
+			if concat, ok := lhs.(*ast.ConcatExpr); ok {
+				if _, paren := p.extents[lhs]; !paren {
+					concat.Operands = append(concat.Operands, rhs)
+					concat.Stop = p.extEnd(rhs)
+					continue
+				}
+			}
+			lhs = &ast.ConcatExpr{
+				Span:     span(p.extStart(lhs), p.extEnd(rhs)),
+				Operands: []ast.Node{lhs, rhs},
+			}
+			continue
+		}
 		lhs = &ast.BinaryExpression{
 			Span: span(p.extStart(lhs), p.extEnd(rhs)),
 			Op:   op,

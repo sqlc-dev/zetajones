@@ -6309,3 +6309,12 @@ type RebuildAction struct {
 }
 
 func (n *RebuildAction) Children() []Node { return nil }
+
+// ConcatExpr is a concatenation such as "a || b || c"; see ASTConcatExpr in
+// googlesql/parser/parse_tree.h.
+type ConcatExpr struct {
+	Span
+	Operands []Node `json:"operands"`
+}
+
+func (n *ConcatExpr) Children() []Node { return n.Operands }
