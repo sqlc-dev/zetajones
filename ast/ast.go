@@ -6462,3 +6462,97 @@ type InsertColumnUsingClause struct {
 }
 
 func (n *InsertColumnUsingClause) Children() []Node { return children(n.Function, n.Default) }
+
+// AlignOperator is the ALIGN (...) postfix table operator; see
+// ASTAlignOperator in googlesql/parser/parse_tree.h.
+type AlignOperator struct {
+	Span
+	Timestamp   *ExpressionWithOptAlias  `json:"timestamp,omitempty"`
+	Period      Node                     `json:"period"`
+	Origin      *AlignOriginExpression   `json:"origin,omitempty"`
+	Within      *AlignWithinClause       `json:"within,omitempty"`
+	PartitionBy *PartitionByWithOptAlias `json:"partition_by,omitempty"`
+	Metrics     *MetricsClause           `json:"metrics,omitempty"`
+	Alias       *Alias                   `json:"alias,omitempty"`
+}
+
+func (n *AlignOperator) Children() []Node {
+	return children(n.Timestamp, n.Period, n.Origin, n.Within, n.PartitionBy, n.Metrics, n.Alias)
+}
+
+// AlignWithinClause is a WITHIN range with optional lower and upper bounds;
+// see ASTAlignWithinClause in googlesql/parser/parse_tree.h.
+type AlignWithinClause struct {
+	Span
+	Lower *AlignWithinBoundExpr `json:"lower,omitempty"`
+	Upper *AlignWithinBoundExpr `json:"upper,omitempty"`
+}
+
+func (n *AlignWithinClause) Children() []Node { return children(n.Lower, n.Upper) }
+
+// AlignWithinBoundExpr is one bound of a WITHIN range. BoundType is the
+// reference's debug string, e.g. "PERIOD PRECEDING".
+type AlignWithinBoundExpr struct {
+	Span
+	Expr      Node   `json:"expr,omitempty"`
+	BoundType string `json:"bound_type"`
+}
+
+func (n *AlignWithinBoundExpr) Children() []Node { return children(n.Expr) }
+
+// AlignOriginExpression is "ORIGIN expression" or "ORIGIN EPOCH"; see
+// ASTAlignOriginExpression in googlesql/parser/parse_tree.h.
+type AlignOriginExpression struct {
+	Span
+	Expr    Node `json:"expr,omitempty"`
+	IsEpoch bool `json:"is_epoch,omitempty"`
+}
+
+func (n *AlignOriginExpression) Children() []Node { return children(n.Expr) }
+
+// MetricsClause is "METRICS expression AS alias, ..."; see ASTMetricsClause.
+type MetricsClause struct {
+	Span
+	Metrics []*ExpressionWithAlias `json:"metrics"`
+}
+
+func (n *MetricsClause) Children() []Node {
+	out := make([]Node, 0, len(n.Metrics))
+	for _, m := range n.Metrics {
+		out = append(out, m)
+	}
+	return out
+}
+
+// PartitionByWithOptAlias is "PARTITION BY expression [AS alias], ..."; see
+// ASTPartitionByWithOptAlias.
+type PartitionByWithOptAlias struct {
+	Span
+	Exprs []*ExpressionWithOptAlias `json:"exprs"`
+}
+
+func (n *PartitionByWithOptAlias) Children() []Node {
+	out := make([]Node, 0, len(n.Exprs))
+	for _, e := range n.Exprs {
+		out = append(out, e)
+	}
+	return out
+}
+
+// EstimatorFunctionCall is "function_call WITHIN (...)"; see
+// ASTEstimatorFunctionCall.
+type EstimatorFunctionCall struct {
+	Span
+	Function Node               `json:"function"`
+	Within   *AlignWithinClause `json:"within"`
+}
+
+func (n *EstimatorFunctionCall) Children() []Node { return children(n.Function, n.Within) }
+
+// PipeAlignOperator is "|> ALIGN (...)"; see ASTPipeAlignOperator.
+type PipeAlignOperator struct {
+	Span
+	Align *AlignOperator `json:"align"`
+}
+
+func (n *PipeAlignOperator) Children() []Node { return children(n.Align) }

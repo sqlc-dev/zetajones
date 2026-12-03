@@ -998,7 +998,10 @@ func isKeyword(tok token.Token, kw string) bool {
 // currently needs to recognize to know where expressions and clauses end.
 // See googlesql/parser/keywords.cc for the full list.
 var reservedKeywords = map[string]bool{
-	"ALL": true, "AND": true, "ARRAY": true, "AS": true, "ASC": true,
+	// ALIGN is conditionally reserved; the parser tests reserve it by default
+	// (see reserve_align in run_parser_test.cc).
+	"ALIGN": true,
+	"ALL":   true, "AND": true, "ARRAY": true, "AS": true, "ASC": true,
 	"ASSERT_ROWS_MODIFIED": true,
 	"BETWEEN":              true,
 	"BY":                   true, "CASE": true, "CAST": true, "COLLATE": true, "CROSS": true, "CURRENT": true,
@@ -1025,7 +1028,7 @@ var reservedKeywords = map[string]bool{
 	"THEN":        true,
 	"TO":          true,
 	"TRUE":        true, "UNION": true, "UNNEST": true, "USING": true, "WHERE": true,
-	"WINDOW": true, "WITH": true,
+	"WINDOW": true, "WITH": true, "WITHIN": true,
 }
 
 // isReservedStatic reports whether tok is an unconditionally reserved keyword.
@@ -9771,6 +9774,12 @@ func (p *parser) parsePipeOperator() (ast.Node, error) {
 		return &ast.PipeOrderBy{Span: span(pipeTok.Pos, orderBy.End()), OrderBy: orderBy}, nil
 	case isKeyword(tok, "SET"):
 		return p.parsePipeSet(pipeTok)
+	case isKeyword(tok, "ALIGN"):
+		align, err := p.parseAlignOperator()
+		if err != nil {
+			return nil, err
+		}
+		return &ast.PipeAlignOperator{Span: span(pipeTok.Pos, align.End()), Align: align}, nil
 	case isKeyword(tok, "LOG"):
 		logTok := p.advance()
 		node := &ast.PipeLog{Span: span(pipeTok.Pos, logTok.End)}
@@ -14909,7 +14918,16 @@ func (p *parser) finishFunctionCallBase(path *ast.PathExpression, base ast.Node,
 			Constructor: braced,
 		}, nil
 	}
-	if isKeyword(p.peek(), "OVER") {
+	// "function_call_expression within_clause" is an estimator function call;
+	// see function_call_expression_with_clauses in googlesql.tm.
+	if isKeyword(p.peek(), "WITHIN") {
+		within, err := p.parseWithinClause()
+		if err != nil {
+			return nil, err
+		}
+		return &ast.EstimatorFunctionCall{Span: span(call.Pos(), within.End()), Function: call, Within: within}, nil
+	}
+if isKeyword(p.peek(), "OVER") {
 		p.advance()
 		windowSpec, err := p.parseWindowSpecification()
 		if err != nil {
@@ -16162,6 +16180,11 @@ func (p *parser) parseIntervalExpr() (ast.Node, error) {
 	node := &ast.IntervalExpr{Span: span(kw.Pos, datePart.End()), Value: value, DatePart: datePart}
 	if isKeyword(p.peek(), "TO") {
 		p.advance()
+		// The LALR parser shifts TO, so anything but an identifier here is
+		// reported as unexpected; see AMBIGUOUS CASE 16 in googlesql.tm.
+		if tok := p.peek(); tok.Kind != token.QUOTED_IDENT && (tok.Kind != token.IDENT || token.IsReservedKeyword(tok.Image)) {
+			return nil, p.errorf(tok.Pos, "Syntax error: Unexpected %s", describeToken(tok))
+		}
 		to, err := p.parseIntervalDatePart()
 		if err != nil {
 			return nil, err

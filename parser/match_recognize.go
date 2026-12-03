@@ -70,6 +70,8 @@ func (p *parser) parsePostfixTableOperators(node ast.Node) (ast.Node, error) {
 			clause, err = p.parseMatchRecognizeClause()
 		case isKeyword(p.peek(), "TABLESAMPLE"):
 			clause, err = p.parseSampleClause(false)
+		case isKeyword(p.peek(), "ALIGN") && p.peekAt(1).Kind == token.LPAREN:
+			clause, err = p.parseAlignOperator()
 		default:
 			return node, nil
 		}

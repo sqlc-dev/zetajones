@@ -198,6 +198,22 @@ func nodeString(n ast.Node) string {
 		return "AtVersionClause"
 	case *ast.WithTimestamp:
 		return "WithTimestamp"
+	case *ast.AlignOperator:
+		return "AlignOperator"
+	case *ast.AlignWithinClause:
+		return "AlignWithinClause"
+	case *ast.AlignWithinBoundExpr:
+		return "AlignWithinBoundExpr(" + t.BoundType + ")"
+	case *ast.AlignOriginExpression:
+		return "AlignOriginExpression"
+	case *ast.MetricsClause:
+		return "MetricsClause"
+	case *ast.PartitionByWithOptAlias:
+		return "PartitionByWithOptAlias"
+	case *ast.EstimatorFunctionCall:
+		return "EstimatorFunctionCall"
+	case *ast.PipeAlignOperator:
+		return "PipeAlignOperator"
 	case *ast.DeleteUsingClause:
 		return "DeleteUsingClause"
 	case *ast.InsertColumnList:
