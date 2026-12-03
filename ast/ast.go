@@ -1251,15 +1251,11 @@ func (n *StarModifiers) Children() []Node {
 // ASTStarExceptList in googlesql/parser/parse_tree.h.
 type StarExceptList struct {
 	Span
-	Identifiers []*Identifier `json:"identifiers"`
+	List *ExpressionList `json:"list"`
 }
 
 func (n *StarExceptList) Children() []Node {
-	var out []Node
-	for _, id := range n.Identifiers {
-		out = append(out, id)
-	}
-	return out
+	return children(n.List)
 }
 
 // StarReplaceItem is one "expression AS identifier" inside "REPLACE (...)";
@@ -1652,7 +1648,7 @@ type UnpivotClause struct {
 	Span
 	// NullFilter is "", "EXCLUDE NULLS", or "INCLUDE NULLS".
 	NullFilter string              `json:"null_filter,omitempty"`
-	Columns    *PathExpressionList `json:"columns"`
+	Columns    *ExpressionList     `json:"columns"`
 	ForExpr    *PathExpression     `json:"for_expr"`
 	InItems    *UnpivotInItemList  `json:"in_items"`
 	Alias      *Alias              `json:"alias,omitempty"`
@@ -1682,7 +1678,7 @@ func (n *UnpivotInItemList) Children() []Node {
 // an optional label; see ASTUnpivotInItem in googlesql/parser/parse_tree.h.
 type UnpivotInItem struct {
 	Span
-	Columns *PathExpressionList `json:"columns"`
+	Columns *ExpressionList     `json:"columns"`
 	Label   *UnpivotInItemLabel `json:"label,omitempty"`
 }
 
@@ -2835,7 +2831,7 @@ func (n *PipeRenameItem) Children() []Node {
 // googlesql/parser/parse_tree.h.
 type PipeDrop struct {
 	Span
-	ColumnList *IdentifierList `json:"column_list"`
+	ColumnList *ExpressionList `json:"column_list"`
 }
 
 func (n *PipeDrop) Children() []Node {
@@ -4972,7 +4968,7 @@ type SetOperationMetadata struct {
 	Hint                  *Hint                              `json:"hint,omitempty"`
 	ColumnMatchMode       *SetOperationColumnMatchMode       `json:"column_match_mode,omitempty"`
 	ColumnPropagationMode *SetOperationColumnPropagationMode `json:"column_propagation_mode,omitempty"`
-	ColumnList            *ColumnList                        `json:"column_list,omitempty"`
+	ColumnList            *ExpressionList                    `json:"column_list,omitempty"`
 }
 
 func (n *SetOperationMetadata) Children() []Node {
@@ -6336,3 +6332,13 @@ type ColumnListSpec struct {
 }
 
 func (n *ColumnListSpec) Children() []Node { return children(n.ColumnNames) }
+
+// ExpressionList is a non-empty list of expressions, such as the identifier
+// or unpack list of CORRESPONDING BY, * EXCEPT and |> DROP; see
+// ASTExpressionList in googlesql/parser/parse_tree.h.
+type ExpressionList struct {
+	Span
+	Exprs []Node `json:"exprs"`
+}
+
+func (n *ExpressionList) Children() []Node { return n.Exprs }

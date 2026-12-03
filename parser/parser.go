@@ -9253,7 +9253,7 @@ func (p *parser) parseSetOperationMetadata() (*ast.SetOperationMetadata, error) 
 		if isKeyword(p.peek(), "BY") {
 			btok := p.advance()
 			md.ColumnMatchMode = &ast.SetOperationColumnMatchMode{Span: span(ctok.Pos, btok.End), Value: "CORRESPONDING_BY"}
-			cols, err := p.parseColumnList()
+			cols, err := p.parseIdentifierOrUnpackListParens()
 			if err != nil {
 				return nil, err
 			}
@@ -9269,7 +9269,7 @@ func (p *parser) parseSetOperationMetadata() (*ast.SetOperationMetadata, error) 
 		if isKeyword(p.peek(), "ON") {
 			otok := p.advance()
 			md.ColumnMatchMode = &ast.SetOperationColumnMatchMode{Span: span(btok.Pos, otok.End), Value: "BY_NAME_ON"}
-			cols, err := p.parseColumnList()
+			cols, err := p.parseIdentifierOrUnpackListParens()
 			if err != nil {
 				return nil, err
 			}
@@ -9292,6 +9292,46 @@ func (p *parser) parseSetOperationMetadata() (*ast.SetOperationMetadata, error) 
 		md.ColumnPropagationMode = strict
 	}
 	return md, nil
+}
+
+// parseIdentifierOrUnpackListParens parses "( identifier_or_unpack_expression
+// [, ...] )" into an ExpressionList whose location includes the parentheses;
+// see opt_column_match_suffix_column_list_with_parens and star_except_list in
+// googlesql.tm.
+func (p *parser) parseIdentifierOrUnpackListParens() (*ast.ExpressionList, error) {
+	lparen, err := p.expect(token.LPAREN, `"("`)
+	if err != nil {
+		return nil, err
+	}
+	list := &ast.ExpressionList{Span: span(lparen.Pos, 0)}
+	for {
+		tok := p.peek()
+		if tok.Kind == token.UNPACK {
+			unpack, err := p.parseUnpackExpression()
+			if err != nil {
+				return nil, err
+			}
+			list.Exprs = append(list.Exprs, unpack)
+		} else {
+			if tok.Kind != token.IDENT && tok.Kind != token.QUOTED_IDENT {
+				return nil, p.errorf(tok.Pos, "Syntax error: Unexpected %s", describeToken(tok))
+			}
+			if p.isReserved(tok) {
+				return nil, p.errorf(tok.Pos, "Syntax error: Unexpected keyword %s", strings.ToUpper(tok.Image))
+			}
+			list.Exprs = append(list.Exprs, p.parseIdentifierToken(p.advance()))
+		}
+		if p.peek().Kind != token.COMMA {
+			break
+		}
+		p.advance()
+	}
+	rparen, err := p.expect(token.RPAREN, `")" or ","`)
+	if err != nil {
+		return nil, err
+	}
+	list.Stop = rparen.End
+	return list, nil
 }
 
 // parseColumnList parses "( identifier, ... )"; see column_list in
@@ -9812,28 +9852,38 @@ func (p *parser) parsePipeRenameItem() (*ast.PipeRenameItem, error) {
 // location but not in the IdentifierList child.
 func (p *parser) parsePipeDrop(pipeTok token.Token) (ast.Node, error) {
 	p.advance() // DROP
-	list := &ast.IdentifierList{Span: span(0, 0)}
+	list := &ast.ExpressionList{Span: span(0, 0)}
 	node := &ast.PipeDrop{Span: span(pipeTok.Pos, 0), ColumnList: list}
 	for {
-		ident, err := p.parseIdentifier()
-		if err != nil {
-			return nil, err
+		var item ast.Node
+		if p.peek().Kind == token.UNPACK {
+			unpack, err := p.parseUnpackExpression()
+			if err != nil {
+				return nil, err
+			}
+			item = unpack
+		} else {
+			ident, err := p.parseIdentifier()
+			if err != nil {
+				return nil, err
+			}
+			if p.peek().Kind == token.DOT {
+				return nil, p.errorf(ident.Pos(), "Syntax error: Pipe DROP can only drop columns by name alone; Dropping columns under table aliases or fields under paths is not supported")
+			}
+			item = ident
 		}
-		if p.peek().Kind == token.DOT {
-			return nil, p.errorf(ident.Pos(), "Syntax error: Pipe DROP can only drop columns by name alone; Dropping columns under table aliases or fields under paths is not supported")
+		if len(list.Exprs) == 0 {
+			list.Start = item.Pos()
 		}
-		if len(list.Identifiers) == 0 {
-			list.Start = ident.Pos()
-		}
-		list.Identifiers = append(list.Identifiers, ident)
-		list.Stop = ident.End()
-		node.Stop = ident.End()
+		list.Exprs = append(list.Exprs, item)
+		list.Stop = p.extEnd(item)
+		node.Stop = list.Stop
 		if p.peek().Kind != token.COMMA {
 			break
 		}
 		comma := p.advance()
 		next := p.peek()
-		if (next.Kind != token.IDENT && next.Kind != token.QUOTED_IDENT) || p.isReserved(next) {
+		if next.Kind != token.UNPACK && ((next.Kind != token.IDENT && next.Kind != token.QUOTED_IDENT) || p.isReserved(next)) {
 			// Trailing comma; included in the operator's location only.
 			node.Stop = comma.End
 			break
@@ -10427,7 +10477,7 @@ func (p *parser) parsePipeSelectionItemList() (*ast.SelectList, error) {
 // startsExpression reports whether tok can begin an expression.
 func startsExpression(tok token.Token) bool {
 	switch tok.Kind {
-	case token.INT, token.FLOAT, token.STRING, token.BYTES,
+	case token.INT, token.FLOAT, token.STRING, token.BYTES, token.UNPACK,
 		token.LBRACKET, token.LBRACE, token.LPAREN, token.MINUS, token.PLUS, token.TILDE,
 		token.QUOTED_IDENT, token.PARAM, token.QUESTION, token.SYSTEM_VARIABLE:
 		return true
@@ -10814,29 +10864,12 @@ func (p *parser) parseOptionalStarModifiers() (*ast.StarModifiers, error) {
 	mods := &ast.StarModifiers{Span: span(p.peek().Pos, 0)}
 	if hasExcept {
 		exceptTok := p.advance()
-		p.advance() // (
-		list := &ast.StarExceptList{Span: span(exceptTok.Pos, 0)}
-		for {
-			tok := p.peek()
-			if tok.Kind != token.IDENT && tok.Kind != token.QUOTED_IDENT {
-				return nil, p.errorf(tok.Pos, "Syntax error: Unexpected %s", describeToken(tok))
-			}
-			if p.isReserved(tok) {
-				return nil, p.errorf(tok.Pos, "Syntax error: Unexpected keyword %s", strings.ToUpper(tok.Image))
-			}
-			list.Identifiers = append(list.Identifiers, p.parseIdentifierToken(p.advance()))
-			if p.peek().Kind != token.COMMA {
-				break
-			}
-			p.advance()
-		}
-		rparen, err := p.expect(token.RPAREN, `")" or ","`)
+		exprs, err := p.parseIdentifierOrUnpackListParens()
 		if err != nil {
 			return nil, err
 		}
-		list.Stop = rparen.End
-		mods.ExceptList = list
-		mods.Stop = rparen.End
+		mods.ExceptList = &ast.StarExceptList{Span: span(exceptTok.Pos, exprs.End()), List: exprs}
+		mods.Stop = exprs.End()
 	}
 	if isKeyword(p.peek(), "REPLACE") && p.peekAt(1).Kind == token.LPAREN {
 		p.advance() // REPLACE

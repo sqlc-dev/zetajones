@@ -562,6 +562,8 @@ func nodeString(n ast.Node) string {
 		return "UnpackExpression"
 	case *ast.ColumnListSpec:
 		return "ColumnListSpec"
+	case *ast.ExpressionList:
+		return "ExpressionList"
 	case *ast.BinaryExpression:
 		// See ASTBinaryExpression::GetSQLForOperator in parse_tree.cc for
 		// how is_not combines with the operator name.
