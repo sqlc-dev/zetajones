@@ -13458,11 +13458,6 @@ func (p *parser) parseInRhs(quantified bool) (query *ast.Query, list *ast.InList
 				list = &ast.InList{Span: span(lparen.Pos, rparen.End), Exprs: []ast.Node{sub}}
 				return nil, list, rparen.End, nil
 			}
-			if quantified {
-				// The subquery rhs of a quantified expression gets an extra
-				// Query node spanning the parentheses.
-				return &ast.Query{Span: span(lparen.Pos, rparen.End), QueryExpr: inner}, nil, rparen.End, nil
-			}
 			inner.Parenthesized = true
 			return inner, nil, rparen.End, nil
 		}
