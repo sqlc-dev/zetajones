@@ -13791,6 +13791,24 @@ func (p *parser) parsePostfix() (ast.Node, error) {
 func (p *parser) applyPostfix(expr ast.Node) (ast.Node, error) {
 	for {
 		switch p.peek().Kind {
+		case token.LBRACE:
+			// "expression braced_constructor": an unparenthesized UPDATE(...)
+			// call is an UpdateConstructor, anything else a
+			// BracedConstructorExtendedExpr; see expression_higher_prec_than_and
+			// in googlesql.tm.
+			braced, err := p.parseBracedConstructor()
+			if err != nil {
+				return nil, err
+			}
+			if call, ok := expr.(*ast.FunctionCall); ok && p.extStart(call) == call.Pos() {
+				if path := call.Function; path != nil && len(path.Names) == 1 &&
+					strings.EqualFold(path.Names[0].Name, "UPDATE") && p.sql[path.Names[0].Pos()] != '`' {
+					expr = &ast.UpdateConstructor{Span: span(call.Pos(), braced.End()), Function: call, Constructor: braced}
+					continue
+				}
+			}
+			expr = &ast.BracedConstructorExtendedExpr{Span: span(p.extStart(expr), braced.End()), Expr: expr, Constructor: braced}
+			continue
 		case token.DOT:
 			next := p.peekAt(1)
 			if next.Kind == token.LPAREN {
@@ -14374,9 +14392,11 @@ func (p *parser) parseStructConstructorWithKeyword() (ast.Node, error) {
 	if p.peekAt(1).Kind == token.LPAREN || p.peekAt(1).Kind == token.LBRACE {
 		p.advance() // STRUCT
 	} else {
-		// Anything but "(" or "{" after STRUCT must open a struct type;
-		// parseStructType reports `Expected "<"` otherwise, matching the
-		// reference parser.
+		// Anything but "(" or "{" after STRUCT must open a struct type.
+		if k := p.peekAt(1).Kind; k != token.LT && k != token.LSHIFT && !(k == token.NEQ && p.peekAt(1).Image == "<>") {
+			p.advance() // STRUCT
+			return nil, p.errorf(p.peek().Pos, `Syntax error: Expected "(" or "<" or "{" but got %s`, describeToken(p.peek()))
+		}
 		typ, err := p.parseStructType()
 		if err != nil {
 			return nil, err
@@ -14632,70 +14652,41 @@ func (p *parser) parseBracedConstructor() (*ast.BracedConstructor, error) {
 	return b, nil
 }
 
-// parseBracedConstructorField parses one "lhs: expression" or "lhs { ... }"
-// braced constructor field; see braced_constructor_field in googlesql.tm.
-// The field name is a path expression or a parenthesized extension path
-// "(path.to.extension)".
+// parseBracedConstructorField parses one braced constructor field: "key:
+// value", or "key { ... }" without a colon; see braced_constructor_field and
+// braced_constructor_field_following_omitted_comma in googlesql.tm. The key
+// is parsed as an expression; "key { ... }" arrives as a
+// BracedConstructorExtendedExpr and is split back into key and value.
 func (p *parser) parseBracedConstructorField(commaSeparated bool) (*ast.BracedConstructorField, error) {
-	tok := p.peek()
-	lhs := &ast.BracedConstructorLhs{Span: span(tok.Pos, 0)}
-	switch {
-	case tok.Kind == token.LPAREN:
-		// "(path.to.extension)"; see braced_constructor_extension_expression
-		// in googlesql.tm. The lhs span includes the parentheses.
-		p.advance()
-		path, err := p.parsePathExpression()
-		if err != nil {
-			return nil, err
-		}
-		rparen, err := p.expect(token.RPAREN, `")"`)
-		if err != nil {
-			return nil, err
-		}
-		lhs.Expression = path
-		lhs.Stop = rparen.End
-	case (tok.Kind == token.IDENT || tok.Kind == token.QUOTED_IDENT) && !p.isReserved(tok):
-		path, err := p.parsePathExpression()
-		if err != nil {
-			return nil, err
-		}
-		lhs.Expression = path
-		lhs.Stop = path.End()
-	default:
-		return nil, p.errorf(tok.Pos, "Syntax error: Unexpected %s", describeToken(tok))
+	key, err := p.parseExpression()
+	if err != nil {
+		return nil, err
 	}
-	value := &ast.BracedConstructorFieldValue{}
-	switch p.peek().Kind {
-	case token.COLON:
+	field := &ast.BracedConstructorField{CommaSeparated: commaSeparated}
+	if p.peek().Kind == token.COLON {
 		p.advance()
-		expr, err := p.parseExpression()
+		value, err := p.parseExpression()
 		if err != nil {
 			return nil, err
 		}
-		// The field value's location follows the "expression" symbol, which for
-		// a parenthesized expression covers the parentheses even though the
-		// inner node keeps its unparenthesized location; see
-		// braced_constructor_field in googlesql.tm.
-		value.Span = span(p.extStart(expr), p.extEnd(expr))
-		value.Expression = expr
-		value.ColonPrefixed = true
-	case token.LBRACE:
-		// Sub-message form "lhs { ... }" without a colon.
-		sub, err := p.parseBracedConstructor()
-		if err != nil {
-			return nil, err
-		}
-		value.Span = span(sub.Pos(), sub.End())
-		value.Expression = sub
-	default:
-		return nil, p.errorf(p.peek().Pos, "Syntax error: Unexpected %s", describeToken(p.peek()))
+		field.Lhs = &ast.BracedConstructorLhs{Span: span(p.extStart(key), p.extEnd(key)), Expression: key}
+		// The field value's location follows the "expression" symbol, which
+		// for a parenthesized expression covers the parentheses.
+		field.Value = &ast.BracedConstructorFieldValue{Span: span(p.extStart(value), p.extEnd(value)), Expression: value, ColonPrefixed: true}
+		field.Span = span(p.extStart(key), p.extEnd(value))
+		return field, nil
 	}
-	return &ast.BracedConstructorField{
-		Span:           span(lhs.Pos(), value.End()),
-		Lhs:            lhs,
-		Value:          value,
-		CommaSeparated: commaSeparated,
-	}, nil
+	if ext, ok := key.(*ast.BracedConstructorExtendedExpr); ok {
+		switch ext.Expr.(type) {
+		case *ast.PathExpression, *ast.DotIdentifier, *ast.ArrayElement, *ast.DotGeneralizedField:
+			field.Lhs = &ast.BracedConstructorLhs{Span: span(ext.Expr.Pos(), ext.Expr.End()), Expression: ext.Expr}
+			field.Value = &ast.BracedConstructorFieldValue{Span: ext.Constructor.Span, Expression: ext.Constructor}
+			field.Span = span(p.extStart(key), ext.End())
+			return field, nil
+		}
+		return nil, p.errorf(ext.Constructor.Pos(), "Syntax error: Unexpected braced constructor. Did you mean to use a ':' before the '{'?")
+	}
+	return nil, p.errorf(p.peek().Pos, "Syntax error: Invalid braced constructor element, expected ':' followed by an expression that computes the value")
 }
 
 // parseArrayConstructor parses "[ [expression, ...] ]" with the opening
@@ -14717,7 +14708,7 @@ func (p *parser) parseArrayConstructor(start int) (ast.Node, error) {
 				// element) or "]" (close); see array_constructor in
 				// googlesql.tm.
 				if p.peek().Kind != token.RBRACKET {
-					return nil, p.errorf(p.peek().Pos, `Syntax error: Expected "," or "]" but got %s`, describeToken(p.peek()))
+					return nil, p.errorf(p.peek().Pos, `Syntax error: Expected "]" but got %s`, describeToken(p.peek()))
 				}
 				break
 			}
@@ -15062,19 +15053,6 @@ func (p *parser) finishFunctionCallBase(path *ast.PathExpression, base ast.Node,
 		return nil, err
 	}
 	call.Stop = rparen.End
-	// "function_call_expression braced_constructor" is a proto UPDATE
-	// constructor; see function_call_expression_with_clauses in googlesql.tm.
-	if p.peek().Kind == token.LBRACE {
-		braced, err := p.parseBracedConstructor()
-		if err != nil {
-			return nil, err
-		}
-		return &ast.UpdateConstructor{
-			Span:        span(call.Pos(), braced.End()),
-			Function:    call,
-			Constructor: braced,
-		}, nil
-	}
 	// "function_call_expression within_clause" is an estimator function call;
 	// see function_call_expression_with_clauses in googlesql.tm.
 	if isKeyword(p.peek(), "WITHIN") {

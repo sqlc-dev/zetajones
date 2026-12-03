@@ -725,6 +725,8 @@ func nodeString(n ast.Node) string {
 		return "BracedConstructorField"
 	case *ast.BracedConstructorLhs:
 		return "BracedConstructorLhs"
+	case *ast.BracedConstructorExtendedExpr:
+		return "BracedConstructorExtendedExpr"
 	case *ast.BracedConstructorFieldValue:
 		return "BracedConstructorFieldValue"
 	case *ast.FromQuery:

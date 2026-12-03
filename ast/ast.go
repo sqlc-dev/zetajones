@@ -6727,3 +6727,15 @@ type GqlDeleteItem struct {
 }
 
 func (n *GqlDeleteItem) Children() []Node { return children(n.Element) }
+
+// BracedConstructorExtendedExpr is "expression braced_constructor" (other
+// than an UPDATE(...) call); see ASTBracedConstructorExtendedExpr.
+type BracedConstructorExtendedExpr struct {
+	Span
+	Expr        Node               `json:"expr"`
+	Constructor *BracedConstructor `json:"constructor"`
+}
+
+func (n *BracedConstructorExtendedExpr) Children() []Node {
+	return children(n.Expr, n.Constructor)
+}
