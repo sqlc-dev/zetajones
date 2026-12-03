@@ -2525,12 +2525,12 @@ func (p *parser) parseCloneDataSource() (*ast.CloneDataSource, error) {
 		return nil, err
 	}
 	src := &ast.CloneDataSource{Span: span(path.Pos(), path.End()), Path: path}
-	if p.atForSystemTime() {
-		fst, err := p.parseForSystemTime()
+	if p.atForVersionClause() {
+		fst, err := p.parseForVersionClause()
 		if err != nil {
 			return nil, err
 		}
-		src.ForSystemTime = fst
+		src.ForVersion = fst
 		src.Stop = fst.End()
 	}
 	if isKeyword(p.peek(), "WHERE") {
@@ -11165,6 +11165,15 @@ func (p *parser) parseTablePathExpression() (ast.Node, error) {
 		table.Hint = hint
 		table.Stop = hint.End()
 	}
+	// AT (name => value, ...); see at_version_clause in googlesql.tm.
+	if p.atAtVersionClause() {
+		ver, err := p.parseAtVersionClause()
+		if err != nil {
+			return nil, err
+		}
+		table.AtVersion = ver
+		table.Stop = ver.End()
+	}
 	// A non-reserved QUALIFY keyword immediately followed by an expression is a
 	// QUALIFY clause in the postfix table operator position, not a table alias;
 	// leave it for parsePostfixTableOperators (see qualify_clause_nonreserved
@@ -11202,40 +11211,54 @@ func (p *parser) parseTablePathExpression() (ast.Node, error) {
 		table.Offset = offset
 		table.Stop = offset.End()
 	}
-	// FOR SYSTEM TIME AS OF <expression>; see at_system_time in googlesql.tm.
-	// FOR is only consumed here when followed by SYSTEM/SYSTEM_TIME; a bare
-	// FOR (e.g. FOR UPDATE lock mode) belongs to a higher-level rule.
-	if p.atForSystemTime() {
-		fst, err := p.parseForSystemTime()
+	// FOR <version type> AS OF <expression>; see for_version_clause in
+	// googlesql.tm. FOR UPDATE is a lock mode clause (the reference lexes that
+	// FOR as KW_FOR_BEFORE_LOCK_MODE) and belongs to a higher-level rule.
+	if isKeyword(p.peek(), "FOR") && !isKeyword(p.peekAt(1), "UPDATE") {
+		fst, err := p.parseForVersionClause()
 		if err != nil {
 			return nil, err
 		}
-		table.ForSystemTime = fst
+		table.ForVersion = fst
 		table.Stop = fst.End()
 	}
 	return table, nil
 }
 
-// atForSystemTime reports whether the next tokens begin a FOR SYSTEM_TIME
-// clause; see at_system_time in googlesql.tm.
-func (p *parser) atForSystemTime() bool {
-	return isKeyword(p.peek(), "FOR") &&
-		(isKeyword(p.peekAt(1), "SYSTEM") || isKeyword(p.peekAt(1), "SYSTEM_TIME"))
+// atForVersionClause reports whether the next tokens begin a FOR
+// {SYSTEM_TIME|SYSTEM TIME|TIMESTAMP|VERSION} AS OF clause; see
+// for_version_clause in googlesql.tm.
+func (p *parser) atForVersionClause() bool {
+	if !isKeyword(p.peek(), "FOR") {
+		return false
+	}
+	next := p.peekAt(1)
+	return isKeyword(next, "SYSTEM") || isKeyword(next, "SYSTEM_TIME") ||
+		isKeyword(next, "TIMESTAMP") || isKeyword(next, "VERSION")
 }
 
-// parseForSystemTime parses a "FOR SYSTEM_TIME AS OF <expression>" clause; see
-// at_system_time in googlesql.tm.
-func (p *parser) parseForSystemTime() (*ast.ForSystemTime, error) {
+// parseForVersionClause parses a "FOR <version type> AS OF <expression>"
+// clause; see for_version_clause in googlesql.tm.
+func (p *parser) parseForVersionClause() (*ast.ForVersionClause, error) {
 	forTok := p.advance() // FOR
-	if isKeyword(p.peek(), "SYSTEM_TIME") {
+	versionType := "SYSTEM_TIME"
+	switch {
+	case isKeyword(p.peek(), "SYSTEM_TIME"):
 		p.advance()
-	} else {
-		if _, err := p.expectKeyword("SYSTEM"); err != nil {
-			return nil, err
-		}
+	case isKeyword(p.peek(), "TIMESTAMP"):
+		p.advance()
+		versionType = "TIMESTAMP"
+	case isKeyword(p.peek(), "VERSION"):
+		p.advance()
+		versionType = "VERSION"
+	case isKeyword(p.peek(), "SYSTEM"):
+		p.advance()
 		if _, err := p.expectKeyword("TIME"); err != nil {
 			return nil, err
 		}
+	default:
+		tok := p.peek()
+		return nil, p.errorf(tok.Pos, "Syntax error: Expected SYSTEM_TIME or keyword SYSTEM or keyword TIMESTAMP or keyword VERSION but got %s", describeToken(tok))
 	}
 	if _, err := p.expectKeyword("AS"); err != nil {
 		return nil, err
@@ -11247,7 +11270,45 @@ func (p *parser) parseForSystemTime() (*ast.ForSystemTime, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &ast.ForSystemTime{Span: span(forTok.Pos, expr.End()), Expr: expr}, nil
+	return &ast.ForVersionClause{Span: span(forTok.Pos, expr.End()), VersionType: versionType, Expr: expr}, nil
+}
+
+// atAtVersionClause reports whether the next tokens begin an AT (...)
+// versioning clause; see at_version_clause in googlesql.tm.
+func (p *parser) atAtVersionClause() bool {
+	return isKeyword(p.peek(), "AT") && p.peekAt(1).Kind == token.LPAREN
+}
+
+// parseAtVersionClause parses "AT ( identifier => expression [, ...] )"; see
+// at_version_clause in googlesql.tm.
+func (p *parser) parseAtVersionClause() (*ast.AtVersionClause, error) {
+	atTok := p.advance() // AT
+	p.advance()          // (
+	clause := &ast.AtVersionClause{}
+	for {
+		name, err := p.parseIdentifier()
+		if err != nil {
+			return nil, err
+		}
+		if _, err := p.expect(token.LAMBDA, "=>"); err != nil {
+			return nil, err
+		}
+		value, err := p.parseExpression()
+		if err != nil {
+			return nil, err
+		}
+		clause.Args = append(clause.Args, &ast.NamedArgument{Span: span(name.Pos(), value.End()), Name: name, Value: value})
+		if p.peek().Kind != token.COMMA {
+			break
+		}
+		p.advance()
+	}
+	rparen, err := p.expect(token.RPAREN, `")" or ","`)
+	if err != nil {
+		return nil, err
+	}
+	clause.Span = span(atTok.Pos, rparen.End)
+	return clause, nil
 }
 
 // parseTVFRest parses the argument list and optional alias of a

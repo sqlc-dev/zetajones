@@ -192,8 +192,12 @@ func nodeString(n ast.Node) string {
 		return "ExpressionWithOptAlias"
 	case *ast.WithOffset:
 		return "WithOffset"
-	case *ast.ForSystemTime:
-		return "ForSystemTime"
+	case *ast.ForVersionClause:
+		return "ForVersionClause(version_type=" + t.VersionType + ")"
+	case *ast.AtVersionClause:
+		return "AtVersionClause"
+	case *ast.PathExpressionWithVersion:
+		return "PathExpressionWithVersion"
 	case *ast.ArrayConstructor:
 		return "ArrayConstructor"
 	case *ast.Join:

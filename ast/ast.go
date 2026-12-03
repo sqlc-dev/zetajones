@@ -915,13 +915,13 @@ func (n *CloneDataSourceList) Children() []Node {
 // ASTCloneDataSource in googlesql/parser/parse_tree.h.
 type CloneDataSource struct {
 	Span
-	Path          *PathExpression `json:"path"`
-	ForSystemTime *ForSystemTime  `json:"for_system_time,omitempty"`
-	Where         *WhereClause    `json:"where,omitempty"`
+	Path       *PathExpression   `json:"path"`
+	ForVersion *ForVersionClause `json:"for_version,omitempty"`
+	Where      *WhereClause      `json:"where,omitempty"`
 }
 
 func (n *CloneDataSource) Children() []Node {
-	return children(n.Path, n.ForSystemTime, n.Where)
+	return children(n.Path, n.ForVersion, n.Where)
 }
 
 // AssertRowsModified is the ASSERT_ROWS_MODIFIED clause on a DML statement;
@@ -1292,8 +1292,11 @@ type TablePathExpression struct {
 	Hint   *Hint       `json:"hint,omitempty"`
 	Alias  *Alias      `json:"alias,omitempty"`
 	Offset *WithOffset `json:"offset,omitempty"`
-	// ForSystemTime is the optional FOR SYSTEM TIME AS OF clause.
-	ForSystemTime *ForSystemTime `json:"for_system_time,omitempty"`
+	// AtVersion is the optional AT (...) versioning clause.
+	AtVersion *AtVersionClause `json:"at_version,omitempty"`
+	// ForVersion is the optional FOR {SYSTEM TIME|TIMESTAMP|VERSION} AS OF
+	// clause.
+	ForVersion *ForVersionClause `json:"for_version,omitempty"`
 	// PostfixOperators holds trailing postfix table operators such as
 	// MATCH_RECOGNIZE(...); see ASTPostfixTableOperator in
 	// googlesql/parser/parse_tree.h.
@@ -1301,7 +1304,7 @@ type TablePathExpression struct {
 }
 
 func (n *TablePathExpression) Children() []Node {
-	out := children(n.Path, n.UnnestExpr, n.Hint, n.Alias, n.Offset, n.ForSystemTime)
+	out := children(n.Path, n.UnnestExpr, n.Hint, n.AtVersion, n.Alias, n.Offset, n.ForVersion)
 	return append(out, n.PostfixOperators...)
 }
 
@@ -1452,16 +1455,45 @@ func (n *WithOffset) Children() []Node {
 	return children(n.Alias)
 }
 
-// ForSystemTime is a FOR SYSTEM TIME AS OF <expression> clause on a
-// FROM-clause table expression; see ASTForSystemTime in
-// googlesql/parser/parse_tree.h.
-type ForSystemTime struct {
+// ForVersionClause is a FOR {SYSTEM TIME|TIMESTAMP|VERSION} AS OF
+// <expression> clause on a FROM-clause table expression; see
+// ASTForVersionClause in googlesql/parser/parse_tree.h. VersionType is
+// "SYSTEM_TIME", "TIMESTAMP" or "VERSION".
+type ForVersionClause struct {
 	Span
-	Expr Node `json:"expr"`
+	VersionType string `json:"version_type"`
+	Expr        Node   `json:"expr"`
 }
 
-func (n *ForSystemTime) Children() []Node {
+func (n *ForVersionClause) Children() []Node {
 	return children(n.Expr)
+}
+
+// AtVersionClause is an AT (<name> => <expression>, ...) versioning clause on
+// a table path; see ASTAtVersionClause in googlesql/parser/parse_tree.h.
+type AtVersionClause struct {
+	Span
+	Args []*NamedArgument `json:"args"`
+}
+
+func (n *AtVersionClause) Children() []Node {
+	out := make([]Node, 0, len(n.Args))
+	for _, a := range n.Args {
+		out = append(out, a)
+	}
+	return out
+}
+
+// PathExpressionWithVersion is a TABLE clause target with an AT versioning
+// clause; see ASTPathExpressionWithVersion in googlesql/parser/parse_tree.h.
+type PathExpressionWithVersion struct {
+	Span
+	Path    *PathExpression  `json:"path"`
+	Version *AtVersionClause `json:"version"`
+}
+
+func (n *PathExpressionWithVersion) Children() []Node {
+	return children(n.Path, n.Version)
 }
 
 // SampleClause is a TABLESAMPLE clause: "TABLESAMPLE <method> ( <size> )

@@ -37,6 +37,7 @@ var reservedKeywords = map[string]bool{
 // googlesql/public/language_options.cc (which identifier rendering treats as
 // reserved via EnableAllReservableKeywords).
 var conditionallyReservedKeywords = map[string]bool{
+	"align":           true,
 	"graph_table":     true,
 	"match_recognize": true,
 	"qualify":         true,
@@ -56,6 +57,7 @@ var nonReservedMustBackquote = map[string]bool{
 	"current_timestamp_micros":  true,
 	"current_timestamp_millis":  true,
 	"current_timestamp_seconds": true,
+	"epoch":                     true,
 	"function":                  true,
 	"inout":                     true,
 	"out":                       true,
