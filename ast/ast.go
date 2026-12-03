@@ -1664,11 +1664,11 @@ func (n *PivotValue) Children() []Node {
 type UnpivotClause struct {
 	Span
 	// NullFilter is "", "EXCLUDE NULLS", or "INCLUDE NULLS".
-	NullFilter string              `json:"null_filter,omitempty"`
-	Columns    *ExpressionList     `json:"columns"`
-	ForExpr    *PathExpression     `json:"for_expr"`
-	InItems    *UnpivotInItemList  `json:"in_items"`
-	Alias      *Alias              `json:"alias,omitempty"`
+	NullFilter string             `json:"null_filter,omitempty"`
+	Columns    *ExpressionList    `json:"columns"`
+	ForExpr    *PathExpression    `json:"for_expr"`
+	InItems    *UnpivotInItemList `json:"in_items"`
+	Alias      *Alias             `json:"alias,omitempty"`
 }
 
 func (n *UnpivotClause) Children() []Node {
