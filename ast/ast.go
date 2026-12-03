@@ -2996,7 +2996,8 @@ func (n *DropRowAccessPolicyStatement) Children() []Node {
 // the VECTOR form.
 type DropIndexStatement struct {
 	Span
-	Vector     bool            `json:"vector,omitempty"`
+	// Kind is "SEARCH", "VECTOR", "AI", or "" for a plain DROP INDEX ... ON.
+	Kind       string          `json:"kind,omitempty"`
 	IsIfExists bool            `json:"is_if_exists,omitempty"`
 	Name       *PathExpression `json:"name"`
 	Table      *PathExpression `json:"table,omitempty"`
@@ -4421,6 +4422,7 @@ type CreateIndexStatement struct {
 	IsUnique             bool                        `json:"is_unique,omitempty"`
 	IsSearch             bool                        `json:"is_search,omitempty"`
 	IsVector             bool                        `json:"is_vector,omitempty"`
+	IsAI                 bool                        `json:"is_ai,omitempty"`
 	IsIfNotExists        bool                        `json:"is_if_not_exists,omitempty"`
 	Name                 *PathExpression             `json:"name"`
 	TableName            *PathExpression             `json:"table_name"`
@@ -4429,6 +4431,7 @@ type CreateIndexStatement struct {
 	IndexItemList        *IndexItemList              `json:"index_item_list"`
 	Storing              *IndexStoringExpressionList `json:"storing,omitempty"`
 	PartitionBy          *PartitionBy                `json:"partition_by,omitempty"`
+	WithConnection       *WithConnectionClause       `json:"with_connection,omitempty"`
 	Options              *OptionsList                `json:"options,omitempty"`
 	IsNullFiltered       bool                        `json:"is_null_filtered,omitempty"`
 	SpannerInterleave    *SpannerInterleaveClause    `json:"spanner_interleave,omitempty"`
@@ -4440,7 +4443,7 @@ type CreateIndexStatement struct {
 
 func (n *CreateIndexStatement) statementNode() {}
 func (n *CreateIndexStatement) Children() []Node {
-	return children(n.Name, n.TableName, n.Alias, n.UnnestExpressionList, n.IndexItemList, n.Storing, n.PartitionBy, n.OrderBy, n.Where, n.Options, n.SpannerInterleave)
+	return children(n.Name, n.TableName, n.Alias, n.UnnestExpressionList, n.IndexItemList, n.Storing, n.PartitionBy, n.OrderBy, n.Where, n.WithConnection, n.Options, n.SpannerInterleave)
 }
 
 // IndexItemList is the parenthesized list of ordering expressions in a
@@ -6577,3 +6580,12 @@ func (n *CreateLiveTableStatement) statementNode() {}
 func (n *CreateLiveTableStatement) Children() []Node {
 	return children(n.Name, n.TableElementList, n.Collate, n.PartitionBy, n.ClusterBy, n.WithConnection, n.Options, n.Query)
 }
+
+// IndexAutoColumns is the "(AUTO COLUMNS)" index item of an AI index; see
+// ASTIndexAutoColumns in googlesql/parser/parse_tree.h.
+type IndexAutoColumns struct {
+	Span
+	Image string `json:"image"`
+}
+
+func (n *IndexAutoColumns) Children() []Node { return nil }

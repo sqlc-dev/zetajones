@@ -2974,7 +2974,7 @@ func (p *parser) parseCreateStatement() (ast.Statement, error) {
 	// modifier, so they are recognized before scope parsing.
 	if isKeyword(p.peek(), "UNIQUE") || isKeyword(p.peek(), "NULL_FILTERED") ||
 		isKeyword(p.peek(), "SEARCH") || isKeyword(p.peek(), "VECTOR") ||
-		isKeyword(p.peek(), "INDEX") {
+		isKeyword(p.peek(), "INDEX") || (isKeyword(p.peek(), "AI") && isKeyword(p.peekAt(1), "INDEX")) {
 		return p.parseCreateIndexStatement(createTok, isOrReplace)
 	}
 	var scope string
@@ -5108,6 +5108,9 @@ func (p *parser) parseCreateIndexStatement(createTok token.Token, isOrReplace bo
 	} else if isKeyword(p.peek(), "VECTOR") {
 		p.advance()
 		stmt.IsVector = true
+	} else if isKeyword(p.peek(), "AI") {
+		p.advance()
+		stmt.IsAI = true
 	}
 	if _, err := p.expectKeyword("INDEX"); err != nil {
 		return nil, err
@@ -5124,9 +5127,10 @@ func (p *parser) parseCreateIndexStatement(createTok token.Token, isOrReplace bo
 	}
 	stmt.Name = name
 	stmt.Stop = name.End()
-	if _, err := p.expectKeyword("ON"); err != nil {
-		return nil, err
+	if !isKeyword(p.peek(), "ON") {
+		return nil, p.errorf(p.peek().Pos, `Syntax error: Expected "." or keyword ON but got %s`, describeToken(p.peek()))
 	}
+	p.advance() // ON
 	tableName, err := p.parsePathExpression()
 	if err != nil {
 		return nil, err
@@ -5194,14 +5198,26 @@ func (p *parser) parseCreateIndexStatement(createTok token.Token, isOrReplace bo
 	if p.spanner() {
 		return p.parseSpannerIndexSuffix(stmt)
 	}
-	// Optional suffix: PARTITION BY [OPTIONS] or OPTIONS.
-	if isKeyword(p.peek(), "PARTITION") {
-		pb, err := p.parseIndexPartitionBy()
-		if err != nil {
-			return nil, err
+	// Optional suffix: PARTITION BY [WITH CONNECTION] [OPTIONS], WITH
+	// CONNECTION [OPTIONS], or OPTIONS; see create_index_statement_suffix in
+	// googlesql.tm.
+	if isKeyword(p.peek(), "PARTITION") || isKeyword(p.peek(), "WITH") {
+		if isKeyword(p.peek(), "PARTITION") {
+			pb, err := p.parseIndexPartitionBy()
+			if err != nil {
+				return nil, err
+			}
+			stmt.PartitionBy = pb
+			stmt.Stop = pb.End()
 		}
-		stmt.PartitionBy = pb
-		stmt.Stop = pb.End()
+		if isKeyword(p.peek(), "WITH") {
+			wc, err := p.parseWithConnectionClause()
+			if err != nil {
+				return nil, err
+			}
+			stmt.WithConnection = wc
+			stmt.Stop = wc.End()
+		}
 		if isKeyword(p.peek(), "OPTIONS") {
 			p.advance()
 			opts, err := p.parseOptionsList()
@@ -5247,6 +5263,15 @@ func (p *parser) parseIndexOrderByAndOptions() (*ast.IndexItemList, error) {
 	lparen, err := p.expect(token.LPAREN, `"("`)
 	if err != nil {
 		return nil, err
+	}
+	if isKeyword(p.peek(), "AUTO") && isKeyword(p.peekAt(1), "COLUMNS") && p.peekAt(2).Kind == token.RPAREN {
+		// index_auto_columns: "( AUTO COLUMNS )"; see googlesql.tm.
+		p.advance() // AUTO
+		p.advance() // COLUMNS
+		rparen := p.advance()
+		auto := &ast.IndexAutoColumns{Span: span(lparen.Pos, rparen.End), Image: "AUTO COLUMNS"}
+		oe := &ast.OrderingExpression{Span: span(lparen.Pos, rparen.End), Expr: auto}
+		return &ast.IndexItemList{Span: span(lparen.Pos, rparen.End), OrderingExpressions: []*ast.OrderingExpression{oe}}, nil
 	}
 	if isKeyword(p.peek(), "ALL") {
 		p.advance() // ALL
@@ -6830,7 +6855,7 @@ func (p *parser) parseDropStatement() (ast.Statement, error) {
 		// the unquoted keyword ROW triggers this; a quoted `row` object type
 		// falls through to the generic handling below.
 		return p.parseDropRowAccessPolicyStatement(dropTok)
-	case isKeyword(kindTok, "SEARCH"), isKeyword(kindTok, "VECTOR"):
+	case isKeyword(kindTok, "SEARCH"), isKeyword(kindTok, "VECTOR"), isKeyword(kindTok, "AI") && isKeyword(second, "INDEX"):
 		return p.parseDropIndexStatement(dropTok)
 	case isKeyword(kindTok, "PROPERTY"):
 		// DROP PROPERTY GRAPH; see schema_object_kind in googlesql.tm.
@@ -6857,7 +6882,6 @@ func (p *parser) parseDropStatement() (ast.Statement, error) {
 	case isKeyword(kindTok, "LIVE") && isKeyword(second, "TABLE"):
 		consumeSecond()
 		objectKind = "LIVE TABLE"
-		dashedName = true
 	case isKeyword(kindTok, "MATERIALIZED") && isKeyword(second, "VIEW"):
 		consumeSecond()
 		nodeName = "DropMaterializedViewStatement"
@@ -6970,6 +6994,23 @@ func (p *parser) parseDropStatement() (ast.Statement, error) {
 		}
 	}
 
+	// "ON parent_name" is only supported for DROP INDEX (which then yields a
+	// DropIndexStatement); see drop_statement in googlesql.tm. DROP TABLE,
+	// SNAPSHOT TABLE and TABLE FUNCTION have their own rules without ON.
+	if onTok := p.peek(); isKeyword(onTok, "ON") && !dashedName {
+		if errKind != "INDEX" {
+			return nil, p.errorf(onTok.Pos, "DROP %s does not support the ON clause", errKind)
+		}
+		p.advance() // ON
+		table, err := p.parsePathExpression()
+		if err != nil {
+			return nil, err
+		}
+		if tok := p.peek(); isKeyword(tok, "RESTRICT") || isKeyword(tok, "CASCADE") {
+			return nil, p.errorf(tok.Pos, "Syntax error: '%s' is not supported for DROP INDEX", strings.ToUpper(tok.Image))
+		}
+		return &ast.DropIndexStatement{Span: span(dropTok.Pos, table.End()), IsIfExists: stmt.IsIfExists, Name: path, Table: table}, nil
+	}
 	if parsesDropMode {
 		if tok := p.peek(); isKeyword(tok, "RESTRICT") || isKeyword(tok, "CASCADE") {
 			mode := strings.ToUpper(tok.Image)
@@ -7029,7 +7070,7 @@ func (p *parser) parseDropIndexStatement(dropTok token.Token) (ast.Statement, er
 	if _, err := p.expectKeyword("INDEX"); err != nil {
 		return nil, err
 	}
-	stmt := &ast.DropIndexStatement{Vector: isKeyword(kindTok, "VECTOR"), IsIfExists: p.tryParseIfExists()}
+	stmt := &ast.DropIndexStatement{Kind: strings.ToUpper(kindTok.Image), IsIfExists: p.tryParseIfExists()}
 	name, err := p.parsePathExpression()
 	if err != nil {
 		return nil, err

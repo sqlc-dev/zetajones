@@ -295,6 +295,8 @@ func nodeString(n ast.Node) string {
 		return "Collate"
 	case *ast.IndexItemList:
 		return "IndexItemList"
+	case *ast.IndexAutoColumns:
+		return "IndexAutoColumns(" + t.Image + ")"
 	case *ast.IndexAllColumns:
 		return "IndexAllColumns(" + t.Image + ")"
 	case *ast.IndexUnnestExpressionList:
@@ -385,9 +387,14 @@ func nodeString(n ast.Node) string {
 		}
 		return "DropRowAccessPolicyStatement"
 	case *ast.DropIndexStatement:
-		name := "DropSearchIndexStatement"
-		if t.Vector {
+		name := "DropIndexStatement"
+		switch t.Kind {
+		case "SEARCH":
+			name = "DropSearchIndexStatement"
+		case "VECTOR":
 			name = "DropVectorIndexStatement"
+		case "AI":
+			name = "DropAiIndexStatement"
 		}
 		if t.IsIfExists {
 			return name + "(is_if_exists)"
@@ -1282,7 +1289,7 @@ func nodeString(n ast.Node) string {
 	case *ast.CreateIndexStatement:
 		// The debug detail lists UNIQUE, then SEARCH or VECTOR, comma-separated;
 		// see ASTCreateIndexStatement::SingleNodeDebugString in parse_tree.cc.
-		if t.IsUnique || t.IsSearch || t.IsVector {
+		if t.IsUnique || t.IsSearch || t.IsVector || t.IsAI {
 			var parts []string
 			if t.IsUnique {
 				parts = append(parts, "UNIQUE")
@@ -1292,6 +1299,9 @@ func nodeString(n ast.Node) string {
 			}
 			if t.IsVector {
 				parts = append(parts, "VECTOR")
+			}
+			if t.IsAI {
+				parts = append(parts, "AI")
 			}
 			return "CreateIndexStatement(" + strings.Join(parts, ",") + ")"
 		}
