@@ -27,11 +27,11 @@ CREATE TABLE customer (
 ) PRIMARY KEY(customerId);
 
 # https://docs.cloud.google.com/spanner/docs/index-geo-partitioning#remote-index
-# id cc13be61ce70: data placement / geo-partitioning (index-geo-partitioning)
+# id 48550bf551e6: data placement / geo-partitioning (index-geo-partitioning)
 # execute_query: INVALID_ARGUMENT: Syntax error: Expected ")" or "," but got identifier "PLACEMENT" [at 6:33]
 -- Create a customer table with a primary key that is not the location
 CREATE TABLE customer (
-  customerId INT64 NOT NULL ,
+  customerId INT64 NOT NULL,
   email STRING(MAX),
   webcookie STRING(64),
   location STRING(MAX) NOT NULL PLACEMENT KEY,

@@ -5,43 +5,6 @@
 [default language_features=MAXIMUM,+SPANNER_LEGACY_DDL,+TTL,+CREATE_LOCALITY_GROUP,+SQL_GRAPH,+SQL_GRAPH_ADVANCED_QUERY,+SQL_GRAPH_BOUNDED_PATH_QUANTIFICATION,+SQL_GRAPH_PATH_TYPE,+SQL_GRAPH_PATH_MODE]
 [default no_show_parse_location_text]
 [default reserve_graph_table]
-CREATE TABLE Products(
-  id INT64 NOT NULL,
-  description STRING(MAX),
-  embeddings ARRAY<FLOAT32>,
-) PRIMARY KEY(id)
---
-CreateTableStatement [0-117]
-  PathExpression [13-21]
-    Identifier(Products) [13-21]
-  TableElementList [21-101]
-    ColumnDefinition [25-42]
-      Identifier(id) [25-27]
-      SimpleColumnSchema [28-42]
-        PathExpression [28-33]
-          Identifier(INT64) [28-33]
-        ColumnAttributeList [34-42]
-          NotNullColumnAttribute [34-42]
-    ColumnDefinition [46-69]
-      Identifier(description) [46-57]
-      SimpleColumnSchema [58-69]
-        PathExpression [58-64]
-          Identifier(STRING) [58-64]
-        TypeParameterList [64-68]
-          MaxLiteral() [65-68]
-    ColumnDefinition [73-98]
-      Identifier(embeddings) [73-83]
-      ArrayColumnSchema [84-98]
-        SimpleColumnSchema [90-97]
-          PathExpression [90-97]
-            Identifier(FLOAT32) [90-97]
-  SpannerTableOptions [102-117]
-    PrimaryKey(ENFORCED) [102-117]
-      PrimaryKeyElementList [113-117]
-        PrimaryKeyElement(ASC) [114-116]
-          Identifier(id) [114-116]
-==
-# https://docs.cloud.google.com/spanner/docs/ml-tutorial-embeddings#generate_and_store_text_embeddings
 INSERT INTO Products (id, description, embeddings)
 SELECT @Id, @Description, embeddings.values
 FROM ML.PREDICT(

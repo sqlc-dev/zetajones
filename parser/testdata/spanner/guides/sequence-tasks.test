@@ -28,3 +28,48 @@ CreateSequenceStatement(is_if_not_exists) [0-192]
     OptionsEntry [171-191]
       Identifier(skip_range_max) [171-185]
       IntLiteral(200) [188-191]
+==
+# https://docs.cloud.google.com/spanner/docs/sequence-tasks#sequence-example
+-- Sequence for generating unique UserIds
+CREATE SEQUENCE UserIdSequence
+OPTIONS (
+  sequence_kind = 'bit_reversed_positive'
+)
+--
+CreateSequenceStatement [42-126]
+  PathExpression [58-72]
+    Identifier(UserIdSequence) [58-72]
+  OptionsList [81-126]
+    OptionsEntry [85-124]
+      Identifier(sequence_kind) [85-98]
+      StringLiteral [101-124]
+        StringLiteralComponent('bit_reversed_positive') [101-124]
+==
+# https://docs.cloud.google.com/spanner/docs/sequence-tasks#sequence-example
+INSERT INTO Users (Location, Name, Email)
+VALUES ('us', 'John Doe', 'john@example.com')
+THEN RETURN UserId
+--
+InsertStatement [0-106]
+  PathExpression [12-17]
+    Identifier(Users) [12-17]
+  InsertColumnList [18-41]
+    InsertColumnItem [19-27]
+      Identifier(Location) [19-27]
+    InsertColumnItem [29-33]
+      Identifier(Name) [29-33]
+    InsertColumnItem [35-40]
+      Identifier(Email) [35-40]
+  InsertValuesRowList [42-87]
+    InsertValuesRow [49-87]
+      StringLiteral [50-54]
+        StringLiteralComponent('us') [50-54]
+      StringLiteral [56-66]
+        StringLiteralComponent('John Doe') [56-66]
+      StringLiteral [68-86]
+        StringLiteralComponent('john@example.com') [68-86]
+  ReturningClause [88-106]
+    SelectList [100-106]
+      SelectColumn [100-106]
+        PathExpression [100-106]
+          Identifier(UserId) [100-106]

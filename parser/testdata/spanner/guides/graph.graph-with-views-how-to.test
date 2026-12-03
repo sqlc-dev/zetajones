@@ -27,6 +27,29 @@ CreatePropertyGraphStatement [0-131]
       Identifier(validate_element_key_uniqueness) [91-122]
       BooleanLiteral(false) [125-130]
 ==
+# https://docs.cloud.google.com/spanner/docs/graph/graph-with-views-how-to#create-graph-views
+CREATE PROPERTY GRAPH MyGraph
+  NODE TABLES (
+    AccountRemoteUdfView KEY(account_id)
+  ) OPTIONS (allow_view_with_volatile_column = true)
+--
+CreatePropertyGraphStatement [0-139]
+  PathExpression [22-29]
+    Identifier(MyGraph) [22-29]
+  GraphElementTableList [44-90]
+    GraphElementTable [50-86]
+      PathExpression [50-70]
+        Identifier(AccountRemoteUdfView) [50-70]
+      ColumnList [74-86]
+        Identifier(account_id) [75-85]
+      GraphElementLabelAndPropertiesList [86-86]
+        GraphElementLabelAndProperties [86-86]
+          GraphProperties [86-86]
+  OptionsList [99-139]
+    OptionsEntry [100-138]
+      Identifier(allow_view_with_volatile_column) [100-131]
+      BooleanLiteral(true) [134-138]
+==
 # https://docs.cloud.google.com/spanner/docs/graph/graph-with-views-how-to#create-tables
 CREATE TABLE Customer (
   customer_id INT64 NOT NULL,
@@ -451,7 +474,7 @@ CreatePropertyGraphStatement [46-137]
         GraphElementLabelAndProperties [133-133]
           GraphProperties [133-133]
 ==
-# https://docs.cloud.google.com/spanner/docs/graph/graph-with-views-how-to#model-derived-graph
+# https://docs.cloud.google.com/spanner/docs/graph/graph-with-views-how-to#unnest-arrays
 -- Parts table with an ARRAY of dependent parts.
 CREATE TABLE Parts (
   part_id INT64 NOT NULL,
@@ -481,7 +504,7 @@ CreateTableStatement [49-150]
         PrimaryKeyElement(ASC) [142-149]
           Identifier(part_id) [142-149]
 ==
-# https://docs.cloud.google.com/spanner/docs/graph/graph-with-views-how-to#model-derived-graph
+# https://docs.cloud.google.com/spanner/docs/graph/graph-with-views-how-to#unnest-arrays
 -- A view that unnests the dependent_parts array.
 -- GROUP BY ensures uniqueness for the graph element KEY.
 CREATE VIEW PartDependsOnPart SQL SECURITY INVOKER AS
@@ -528,7 +551,7 @@ CreateViewStatement(SQL SECURITY INVOKER) [108-309]
           PathExpression [292-309]
             Identifier(dependent_part_id) [292-309]
 ==
-# https://docs.cloud.google.com/spanner/docs/graph/graph-with-views-how-to#model-derived-graph
+# https://docs.cloud.google.com/spanner/docs/graph/graph-with-views-how-to#unnest-arrays
 -- Graph modeling the part dependency relationship.
 CREATE PROPERTY GRAPH SupplyChainGraph
   NODE TABLES (
@@ -572,6 +595,138 @@ CreatePropertyGraphStatement [52-316]
       GraphElementLabelAndPropertiesList [312-312]
         GraphElementLabelAndProperties [312-312]
           GraphProperties [312-312]
+==
+# https://docs.cloud.google.com/spanner/docs/graph/graph-with-views-how-to#remote-functions-views
+-- Define a remote function.
+CREATE FUNCTION rudf_identity_func(x INT64)
+  RETURNS INT64 NOT DETERMINISTIC LANGUAGE REMOTE
+  OPTIONS (
+    endpoint = 'https://us-central1-project-id.cloudfunctions.net/my-func'
+  )
+--
+CreateFunctionStatement(NOT DETERMINISTIC) [29-213]
+  FunctionDeclaration [45-72]
+    PathExpression [45-63]
+      Identifier(rudf_identity_func) [45-63]
+    FunctionParameters [63-72]
+      FunctionParameter [64-71]
+        Identifier(x) [64-65]
+        SimpleType [66-71]
+          PathExpression [66-71]
+            Identifier(INT64) [66-71]
+  SimpleType [83-88]
+    PathExpression [83-88]
+      Identifier(INT64) [83-88]
+  Identifier(REMOTE) [116-122]
+  OptionsList [133-213]
+    OptionsEntry [139-209]
+      Identifier(endpoint) [139-147]
+      StringLiteral [150-209]
+        StringLiteralComponent('https://us-central1-project-id.cloudfunctions.net/my-func') [150-209]
+==
+# https://docs.cloud.google.com/spanner/docs/graph/graph-with-views-how-to#remote-functions-views
+-- Base table for accounts.
+CREATE TABLE Account (
+  account_id INT64 NOT NULL,
+  balance INT64
+) PRIMARY KEY (account_id)
+--
+CreateTableStatement [28-122]
+  PathExpression [41-48]
+    Identifier(Account) [41-48]
+  TableElementList [49-97]
+    ColumnDefinition [53-78]
+      Identifier(account_id) [53-63]
+      SimpleColumnSchema [64-78]
+        PathExpression [64-69]
+          Identifier(INT64) [64-69]
+        ColumnAttributeList [70-78]
+          NotNullColumnAttribute [70-78]
+    ColumnDefinition [82-95]
+      Identifier(balance) [82-89]
+      SimpleColumnSchema [90-95]
+        PathExpression [90-95]
+          Identifier(INT64) [90-95]
+  SpannerTableOptions [98-122]
+    PrimaryKey(ENFORCED) [98-122]
+      PrimaryKeyElementList [110-122]
+        PrimaryKeyElement(ASC) [111-121]
+          Identifier(account_id) [111-121]
+==
+# https://docs.cloud.google.com/spanner/docs/graph/graph-with-views-how-to#remote-functions-views
+-- View that computes a property using the remote function.
+CREATE VIEW AccountRemoteUdfView SQL SECURITY INVOKER AS
+  SELECT
+    t.account_id,
+    t.balance,
+    rudf_identity_func(t.account_id) AS view_computed_prop
+  FROM Account AS t
+--
+CreateViewStatement(SQL SECURITY INVOKER) [60-237]
+  PathExpression [72-92]
+    Identifier(AccountRemoteUdfView) [72-92]
+  Query [119-237]
+    Select [119-237]
+      SelectList [130-217]
+        SelectColumn [130-142]
+          PathExpression [130-142]
+            Identifier(t) [130-131]
+            Identifier(account_id) [132-142]
+        SelectColumn [148-157]
+          PathExpression [148-157]
+            Identifier(t) [148-149]
+            Identifier(balance) [150-157]
+        SelectColumn [163-217]
+          FunctionCall [163-195]
+            PathExpression [163-181]
+              Identifier(rudf_identity_func) [163-181]
+            PathExpression [182-194]
+              Identifier(t) [182-183]
+              Identifier(account_id) [184-194]
+          Alias [196-217]
+            Identifier(view_computed_prop) [199-217]
+      FromClause [220-237]
+        TablePathExpression [225-237]
+          PathExpression [225-232]
+            Identifier(Account) [225-232]
+          Alias [233-237]
+            Identifier(t) [236-237]
+==
+# https://docs.cloud.google.com/spanner/docs/graph/graph-with-views-how-to#remote-functions-views
+-- Graph using the view requires allow_view_with_volatile_column = true.
+CREATE PROPERTY GRAPH AccountViewRemoteUdfGraph
+  NODE TABLES (
+    AccountRemoteUdfView KEY (account_id)
+      PROPERTIES (account_id, balance, view_computed_prop)
+  )
+  OPTIONS (allow_view_with_volatile_column = true)
+--
+CreatePropertyGraphStatement [73-292]
+  PathExpression [95-120]
+    Identifier(AccountViewRemoteUdfGraph) [95-120]
+  GraphElementTableList [135-241]
+    GraphElementTable [141-237]
+      PathExpression [141-161]
+        Identifier(AccountRemoteUdfView) [141-161]
+      ColumnList [166-178]
+        Identifier(account_id) [167-177]
+      GraphElementLabelAndPropertiesList [185-237]
+        GraphElementLabelAndProperties [185-237]
+          GraphProperties [185-237]
+            GraphDerivedPropertyList [197-236]
+              GraphDerivedProperty [197-207]
+                PathExpression [197-207]
+                  Identifier(account_id) [197-207]
+              GraphDerivedProperty [209-216]
+                PathExpression [209-216]
+                  Identifier(balance) [209-216]
+              GraphDerivedProperty [218-236]
+                PathExpression [218-236]
+                  Identifier(view_computed_prop) [218-236]
+  OptionsList [252-292]
+    OptionsEntry [253-291]
+      Identifier(allow_view_with_volatile_column) [253-284]
+      BooleanLiteral(true) [287-291]
 ==
 # https://docs.cloud.google.com/spanner/docs/graph/graph-with-views-how-to#schemaless-transition
 -- 1. Create the canonical tables for a schemaless model.

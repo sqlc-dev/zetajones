@@ -4015,15 +4015,17 @@ func (n *SimpleColumnSchema) Children() []Node {
 // column_schema_inner and field_schema.
 type ArrayColumnSchema struct {
 	Span
-	ElementSchema  Node                 `json:"element_schema"`
-	TypeParameters *TypeParameterList   `json:"type_parameters,omitempty"`
-	Collate        *Collate             `json:"collate,omitempty"`
-	Attributes     *ColumnAttributeList `json:"attributes,omitempty"`
-	Options        *OptionsList         `json:"options,omitempty"`
+	ElementSchema  Node               `json:"element_schema"`
+	TypeParameters *TypeParameterList `json:"type_parameters,omitempty"`
+	Collate        *Collate           `json:"collate,omitempty"`
+	// DefaultExpression is a *GeneratedColumnInfo or a DEFAULT expression.
+	DefaultExpression Node                 `json:"default_expression,omitempty"`
+	Attributes        *ColumnAttributeList `json:"attributes,omitempty"`
+	Options           *OptionsList         `json:"options,omitempty"`
 }
 
 func (n *ArrayColumnSchema) Children() []Node {
-	return children(n.ElementSchema, n.TypeParameters, n.Collate, n.Attributes, n.Options)
+	return children(n.ElementSchema, n.TypeParameters, n.Collate, n.DefaultExpression, n.Attributes, n.Options)
 }
 
 // StructColumnSchema is a "STRUCT<field, ...>" column schema; see
@@ -4033,8 +4035,10 @@ type StructColumnSchema struct {
 	Fields         []*StructColumnField `json:"fields"`
 	TypeParameters *TypeParameterList   `json:"type_parameters,omitempty"`
 	Collate        *Collate             `json:"collate,omitempty"`
-	Attributes     *ColumnAttributeList `json:"attributes,omitempty"`
-	Options        *OptionsList         `json:"options,omitempty"`
+	// DefaultExpression is a *GeneratedColumnInfo or a DEFAULT expression.
+	DefaultExpression Node                 `json:"default_expression,omitempty"`
+	Attributes        *ColumnAttributeList `json:"attributes,omitempty"`
+	Options           *OptionsList         `json:"options,omitempty"`
 }
 
 func (n *StructColumnSchema) Children() []Node {
@@ -4042,7 +4046,7 @@ func (n *StructColumnSchema) Children() []Node {
 	for _, f := range n.Fields {
 		out = append(out, f)
 	}
-	return append(out, children(n.TypeParameters, n.Collate, n.Attributes, n.Options)...)
+	return append(out, children(n.TypeParameters, n.Collate, n.DefaultExpression, n.Attributes, n.Options)...)
 }
 
 // StructColumnField is one "[name] field_schema" field of a struct column

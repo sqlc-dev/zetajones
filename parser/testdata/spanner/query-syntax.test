@@ -897,7 +897,7 @@ QueryStatement [0-158]
                     IntLiteral(20) [148-150]
                     IntLiteral(21) [152-154]
 ==
-# https://docs.cloud.google.com/spanner/docs/reference/standard-sql/query-syntax#unnest_and_protocol_buffers
+# https://docs.cloud.google.com/spanner/docs/reference/standard-sql/query-syntax#array_of_protocol_buffers
 SELECT *
 FROM UNNEST(
   ARRAY<googlesql.examples.music.Album>[
@@ -947,7 +947,7 @@ QueryStatement [0-215]
                         StringLiteralComponent('Variation 2') [181-194]
                     Identifier(song) [199-203]
 ==
-# https://docs.cloud.google.com/spanner/docs/reference/standard-sql/query-syntax#unnest_and_protocol_buffers
+# https://docs.cloud.google.com/spanner/docs/reference/standard-sql/query-syntax#array_of_protocol_buffers
 SELECT proto_value
 FROM UNNEST(
   ARRAY<googlesql.examples.music.Album>[
@@ -997,6 +997,170 @@ QueryStatement [0-220]
                     Identifier(song) [189-193]
           Alias [206-220]
             Identifier(proto_value) [209-220]
+==
+# https://docs.cloud.google.com/spanner/docs/reference/standard-sql/query-syntax#unnest_repeated_fields_proto
+-- Unnest a repeated scalar field (song)
+SELECT
+  Music.album.album_name,
+  song_title
+FROM
+  Music
+CROSS JOIN
+  UNNEST(Music.album.song) AS song_title
+--
+QueryStatement [41-151]
+  Query [41-151]
+    Select [41-151]
+      SelectList [50-86]
+        SelectColumn [50-72]
+          PathExpression [50-72]
+            Identifier(Music) [50-55]
+            Identifier(album) [56-61]
+            Identifier(album_name) [62-72]
+        SelectColumn [76-86]
+          PathExpression [76-86]
+            Identifier(song_title) [76-86]
+      FromClause [87-151]
+        Join(CROSS) [94-151]
+          TablePathExpression [94-99]
+            PathExpression [94-99]
+              Identifier(Music) [94-99]
+          Location [100-110]
+          TablePathExpression [113-151]
+            UnnestExpression [113-137]
+              ExpressionWithOptAlias [120-136]
+                PathExpression [120-136]
+                  Identifier(Music) [120-125]
+                  Identifier(album) [126-131]
+                  Identifier(song) [132-136]
+            Alias [138-151]
+              Identifier(song_title) [141-151]
+==
+# https://docs.cloud.google.com/spanner/docs/reference/standard-sql/query-syntax#unnest_repeated_fields_proto
+-- Unnest a repeated message field (residence in singer)
+SELECT
+  Music.album.album_name,
+  residence.city,
+  residence.country
+FROM
+  Music
+CROSS JOIN
+  UNNEST(Music.album.singer.residence) AS residence
+--
+QueryStatement [57-203]
+  Query [57-203]
+    Select [57-203]
+      SelectList [66-127]
+        SelectColumn [66-88]
+          PathExpression [66-88]
+            Identifier(Music) [66-71]
+            Identifier(album) [72-77]
+            Identifier(album_name) [78-88]
+        SelectColumn [92-106]
+          PathExpression [92-106]
+            Identifier(residence) [92-101]
+            Identifier(city) [102-106]
+        SelectColumn [110-127]
+          PathExpression [110-127]
+            Identifier(residence) [110-119]
+            Identifier(country) [120-127]
+      FromClause [128-203]
+        Join(CROSS) [135-203]
+          TablePathExpression [135-140]
+            PathExpression [135-140]
+              Identifier(Music) [135-140]
+          Location [141-151]
+          TablePathExpression [154-203]
+            UnnestExpression [154-190]
+              ExpressionWithOptAlias [161-189]
+                PathExpression [161-189]
+                  Identifier(Music) [161-166]
+                  Identifier(album) [167-172]
+                  Identifier(singer) [173-179]
+                  Identifier(residence) [180-189]
+            Alias [191-203]
+              Identifier(residence) [194-203]
+==
+# https://docs.cloud.google.com/spanner/docs/reference/standard-sql/query-syntax#unnest_repeated_fields_proto
+-- Preserve albums with no songs
+SELECT
+  Music.album.album_name,
+  song_title
+FROM
+  Music
+LEFT JOIN
+  UNNEST(Music.album.song) AS song_title
+--
+QueryStatement [33-142]
+  Query [33-142]
+    Select [33-142]
+      SelectList [42-78]
+        SelectColumn [42-64]
+          PathExpression [42-64]
+            Identifier(Music) [42-47]
+            Identifier(album) [48-53]
+            Identifier(album_name) [54-64]
+        SelectColumn [68-78]
+          PathExpression [68-78]
+            Identifier(song_title) [68-78]
+      FromClause [79-142]
+        Join(LEFT) [86-142]
+          TablePathExpression [86-91]
+            PathExpression [86-91]
+              Identifier(Music) [86-91]
+          Location [92-101]
+          TablePathExpression [104-142]
+            UnnestExpression [104-128]
+              ExpressionWithOptAlias [111-127]
+                PathExpression [111-127]
+                  Identifier(Music) [111-116]
+                  Identifier(album) [117-122]
+                  Identifier(song) [123-127]
+            Alias [129-142]
+              Identifier(song_title) [132-142]
+==
+# https://docs.cloud.google.com/spanner/docs/reference/standard-sql/query-syntax#unnest_repeated_fields_proto
+-- Include the track number (offset) of each song
+SELECT
+  Music.album.album_name,
+  song_title,
+  offset
+FROM
+  Music
+CROSS JOIN
+  UNNEST(Music.album.song) AS song_title WITH OFFSET
+--
+QueryStatement [50-182]
+  Query [50-182]
+    Select [50-182]
+      SelectList [59-105]
+        SelectColumn [59-81]
+          PathExpression [59-81]
+            Identifier(Music) [59-64]
+            Identifier(album) [65-70]
+            Identifier(album_name) [71-81]
+        SelectColumn [85-95]
+          PathExpression [85-95]
+            Identifier(song_title) [85-95]
+        SelectColumn [99-105]
+          PathExpression [99-105]
+            Identifier(offset) [99-105]
+      FromClause [106-182]
+        Join(CROSS) [113-182]
+          TablePathExpression [113-118]
+            PathExpression [113-118]
+              Identifier(Music) [113-118]
+          Location [119-129]
+          TablePathExpression [132-182]
+            UnnestExpression [132-156]
+              ExpressionWithOptAlias [139-155]
+                PathExpression [139-155]
+                  Identifier(Music) [139-144]
+                  Identifier(album) [145-150]
+                  Identifier(song) [151-155]
+            Alias [157-170]
+              Identifier(song_title) [160-170]
+            WithOffset [171-182]
 ==
 # https://docs.cloud.google.com/spanner/docs/reference/standard-sql/query-syntax#explicit_unnesting
 WITH Coordinates AS (SELECT [1,2] AS position)

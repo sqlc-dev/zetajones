@@ -848,6 +848,16 @@ QueryStatement [0-67]
             Identifier(millis) [61-67]
 ==
 # https://docs.cloud.google.com/spanner/docs/reference/standard-sql/data-types#utc
+[mode=expression]
+Etc/UTC
+--
+BinaryExpression(/) [0-7]
+  PathExpression [0-3]
+    Identifier(Etc) [0-3]
+  PathExpression [4-7]
+    Identifier(UTC) [4-7]
+==
+# https://docs.cloud.google.com/spanner/docs/reference/standard-sql/data-types#utc
 SELECT TIMESTAMP '2014-09-27T12:30:00.45Z'
 --
 QueryStatement [0-42]
