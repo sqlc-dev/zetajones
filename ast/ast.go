@@ -647,8 +647,12 @@ func (n *ExplainStatement) Children() []Node {
 type DeleteStatement struct {
 	Span
 	Target             Node                `json:"target"` // *PathExpression, *DotIdentifier, *ArrayElement, ...
+	Hint               *Hint               `json:"hint,omitempty"`
+	AtVersion          *AtVersionClause    `json:"at_version,omitempty"`
 	Alias              *Alias              `json:"alias,omitempty"`
+	Timestamp          *WithTimestamp      `json:"timestamp,omitempty"`
 	Offset             *WithOffset         `json:"offset,omitempty"`
+	Using              *DeleteUsingClause  `json:"using,omitempty"`
 	Where              Node                `json:"where,omitempty"`
 	AssertRowsModified *AssertRowsModified `json:"assert_rows_modified,omitempty"`
 	Returning          *ReturningClause    `json:"returning,omitempty"`
@@ -656,7 +660,7 @@ type DeleteStatement struct {
 
 func (n *DeleteStatement) statementNode() {}
 func (n *DeleteStatement) Children() []Node {
-	return children(n.Target, n.Alias, n.Offset, n.Where, n.AssertRowsModified, n.Returning)
+	return children(n.Target, n.Hint, n.AtVersion, n.Alias, n.Timestamp, n.Offset, n.Using, n.Where, n.AssertRowsModified, n.Returning)
 }
 
 // InsertStatement is an INSERT statement; see ASTInsertStatement in
@@ -667,7 +671,9 @@ type InsertStatement struct {
 	InsertMode         string               `json:"insert_mode,omitempty"`
 	Target             Node                 `json:"target"`
 	Hint               *Hint                `json:"hint,omitempty"`
-	Columns            *ColumnList          `json:"columns,omitempty"`
+	AtVersion          *AtVersionClause     `json:"at_version,omitempty"`
+	Timestamp          *WithTimestamp       `json:"timestamp,omitempty"`
+	Columns            *InsertColumnList    `json:"columns,omitempty"`
 	Rows               *InsertValuesRowList `json:"rows,omitempty"`
 	Query              *Query               `json:"query,omitempty"`
 	OnConflict         *OnConflictClause    `json:"on_conflict,omitempty"`
@@ -680,6 +686,12 @@ func (n *InsertStatement) Children() []Node {
 	out := children(n.Target)
 	if n.Hint != nil {
 		out = append(out, n.Hint)
+	}
+	if n.AtVersion != nil {
+		out = append(out, n.AtVersion)
+	}
+	if n.Timestamp != nil {
+		out = append(out, n.Timestamp)
 	}
 	if n.Columns != nil {
 		out = append(out, n.Columns)
@@ -751,7 +763,10 @@ func (n *InsertValuesRow) Children() []Node {
 type UpdateStatement struct {
 	Span
 	Target             Node                `json:"target"`
+	Hint               *Hint               `json:"hint,omitempty"`
+	AtVersion          *AtVersionClause    `json:"at_version,omitempty"`
 	Alias              *Alias              `json:"alias,omitempty"`
+	Timestamp          *WithTimestamp      `json:"timestamp,omitempty"`
 	Offset             *WithOffset         `json:"offset,omitempty"`
 	UpdateItemList     *UpdateItemList     `json:"update_item_list"`
 	From               *FromClause         `json:"from,omitempty"`
@@ -762,7 +777,7 @@ type UpdateStatement struct {
 
 func (n *UpdateStatement) statementNode() {}
 func (n *UpdateStatement) Children() []Node {
-	return children(n.Target, n.Alias, n.Offset, n.UpdateItemList, n.From, n.Where, n.AssertRowsModified, n.Returning)
+	return children(n.Target, n.Hint, n.AtVersion, n.Alias, n.Timestamp, n.Offset, n.UpdateItemList, n.From, n.Where, n.AssertRowsModified, n.Returning)
 }
 
 // UpdateItemList is the SET item list of an UPDATE statement; see
@@ -1284,6 +1299,8 @@ type TablePathExpression struct {
 	Span
 	Path       *PathExpression   `json:"path,omitempty"`
 	UnnestExpr *UnnestExpression `json:"unnest_expr,omitempty"`
+	// StringLiteral is a STRING literal table reference (FROM 'path').
+	StringLiteral *StringLiteral `json:"string_literal,omitempty"`
 	// Hint is an optional hint (@{...}) between the path and the alias.
 	Hint   *Hint       `json:"hint,omitempty"`
 	Alias  *Alias      `json:"alias,omitempty"`
@@ -1300,7 +1317,7 @@ type TablePathExpression struct {
 }
 
 func (n *TablePathExpression) Children() []Node {
-	out := children(n.Path, n.UnnestExpr, n.Hint, n.AtVersion, n.Alias, n.Offset, n.ForVersion)
+	out := children(n.Path, n.UnnestExpr, n.StringLiteral, n.Hint, n.AtVersion, n.Alias, n.Offset, n.ForVersion)
 	return append(out, n.PostfixOperators...)
 }
 
@@ -5045,11 +5062,13 @@ type TableClause struct {
 	// Table is the table_clause_no_keyword operand: either a *PathExpression
 	// (TABLE path) or a *TVF (TABLE path(args...)); see table_clause_no_keyword
 	// in googlesql.tm.
-	Table Node `json:"table"`
+	Table       Node         `json:"table"`
+	PartitionBy *PartitionBy `json:"partition_by,omitempty"`
+	OrderBy     *OrderBy     `json:"order_by,omitempty"`
 }
 
 func (n *TableClause) Children() []Node {
-	return children(n.Table)
+	return children(n.Table, n.PartitionBy, n.OrderBy)
 }
 
 // ModelClause is a "MODEL path" table-valued function argument; see
@@ -6363,3 +6382,83 @@ type ExpressionList struct {
 }
 
 func (n *ExpressionList) Children() []Node { return n.Exprs }
+
+// FunctionRefArg is a "FUNCTION <path>" function reference argument; see
+// ASTFunctionRefArg in googlesql/parser/parse_tree.h.
+type FunctionRefArg struct {
+	Span
+	Path *PathExpression `json:"path"`
+}
+
+func (n *FunctionRefArg) Children() []Node { return children(n.Path) }
+
+// ModelArg is a "MODEL <path>" function call argument; see ASTModelArg in
+// googlesql/parser/parse_tree.h.
+type ModelArg struct {
+	Span
+	Path *PathExpression `json:"path"`
+}
+
+func (n *ModelArg) Children() []Node { return children(n.Path) }
+
+// GraphClause is a "GRAPH <path>" table-valued function argument; see
+// ASTGraphClause in googlesql/parser/parse_tree.h.
+type GraphClause struct {
+	Span
+	Path *PathExpression `json:"path"`
+}
+
+func (n *GraphClause) Children() []Node { return children(n.Path) }
+
+// WithTimestamp is a DML target's "WITH TIMESTAMP [AS alias]" clause; see
+// ASTWithTimestamp in googlesql/parser/parse_tree.h.
+type WithTimestamp struct {
+	Span
+	Alias *Alias `json:"alias,omitempty"`
+}
+
+func (n *WithTimestamp) Children() []Node { return children(n.Alias) }
+
+// DeleteUsingClause is the "USING from_clause_contents" clause of a DELETE
+// statement; see ASTDeleteUsingClause in googlesql/parser/parse_tree.h.
+type DeleteUsingClause struct {
+	Span
+	TableExpression Node `json:"table_expression"`
+}
+
+func (n *DeleteUsingClause) Children() []Node { return children(n.TableExpression) }
+
+// InsertColumnList is the parenthesized column list of an INSERT statement;
+// see ASTInsertColumnList in googlesql/parser/parse_tree.h.
+type InsertColumnList struct {
+	Span
+	Items []*InsertColumnItem `json:"items"`
+}
+
+func (n *InsertColumnList) Children() []Node {
+	out := make([]Node, 0, len(n.Items))
+	for _, it := range n.Items {
+		out = append(out, it)
+	}
+	return out
+}
+
+// InsertColumnItem is one column of an InsertColumnList, with an optional
+// USING clause; see ASTInsertColumnItem in googlesql/parser/parse_tree.h.
+type InsertColumnItem struct {
+	Span
+	Name  *Identifier              `json:"name"`
+	Using *InsertColumnUsingClause `json:"using,omitempty"`
+}
+
+func (n *InsertColumnItem) Children() []Node { return children(n.Name, n.Using) }
+
+// InsertColumnUsingClause is "USING {FUNCTION path | lambda} [DEFAULT expr]";
+// see ASTInsertColumnUsingClause in googlesql/parser/parse_tree.h.
+type InsertColumnUsingClause struct {
+	Span
+	Function Node `json:"function"` // *FunctionRefArg or *Lambda
+	Default  Node `json:"default,omitempty"`
+}
+
+func (n *InsertColumnUsingClause) Children() []Node { return children(n.Function, n.Default) }

@@ -1781,23 +1781,36 @@ func (p *parser) parseDeleteStatement() (ast.Statement, error) {
 		return nil, err
 	}
 	stmt := &ast.DeleteStatement{Span: span(deleteTok.Pos, p.extEnd(target)), Target: target}
-	// Optional table alias, before the WITH OFFSET / WHERE clauses; see
-	// as_alias in delete_statement in googlesql.tm.
-	alias, err := p.parseOptionalAlias()
+	hint, err := p.parseOptionalHint()
 	if err != nil {
 		return nil, err
 	}
-	if alias != nil {
-		stmt.Alias = alias
-		stmt.Stop = alias.End()
+	if hint != nil {
+		stmt.Hint = hint
+		stmt.Stop = hint.End()
 	}
-	if isKeyword(p.peek(), "WITH") {
-		offset, err := p.parseWithOffsetClause()
+	suffix, err := p.parseDmlTargetSuffix()
+	if err != nil {
+		return nil, err
+	}
+	stmt.AtVersion, stmt.Alias, stmt.Timestamp, stmt.Offset = suffix.atVersion, suffix.alias, suffix.timestamp, suffix.offset
+	if suffix.end >= 0 {
+		stmt.Stop = suffix.end
+	}
+	// DELETE ... USING from_clause_contents; see delete_using_clause in
+	// googlesql.tm.
+	if usingTok := p.peek(); isKeyword(usingTok, "USING") {
+		p.advance()
+		contents, err := p.parseFromClauseContents()
 		if err != nil {
 			return nil, err
 		}
-		stmt.Offset = offset
-		stmt.Stop = offset.End()
+		table, err := p.transformJoinExpression(contents)
+		if err != nil {
+			return nil, err
+		}
+		stmt.Using = &ast.DeleteUsingClause{Span: span(usingTok.Pos, p.prevEnd()), TableExpression: table}
+		stmt.Stop = stmt.Using.End()
 	}
 	if isKeyword(p.peek(), "WHERE") {
 		p.advance()
@@ -1868,11 +1881,31 @@ func (p *parser) parseInsertStatement() (ast.Statement, error) {
 	}
 	stmt.Target = target
 	stmt.Stop = p.extEnd(target)
+	hint, err := p.parseOptionalHint()
+	if err != nil {
+		return nil, err
+	}
+	if hint != nil {
+		stmt.Hint = hint
+		stmt.Stop = hint.End()
+	}
+	atVersion, timestamp, err := p.parseVersionAwareClause()
+	if err != nil {
+		return nil, err
+	}
+	if atVersion != nil {
+		stmt.AtVersion = atVersion
+		stmt.Stop = atVersion.End()
+	}
+	if timestamp != nil {
+		stmt.Timestamp = timestamp
+		stmt.Stop = timestamp.End()
+	}
 	// Optional column list "( ident, ... )". A "(" that opens a query instead
 	// (e.g. "insert into T (select 5)") is left for the source parser; see
 	// identifierPreceedsParenthsizedQuery in googlesql.tm.
 	if p.peek().Kind == token.LPAREN && !p.parenOpensInsertQuery() {
-		cols, err := p.parseInsertColumnList()
+		cols, err := p.parseInsertColumnItemList()
 		if err != nil {
 			return nil, err
 		}
@@ -2007,6 +2040,161 @@ func (p *parser) parenOpensInsertQuery() bool {
 		isKeyword(next, "FROM") || isKeyword(next, "TABLE")
 }
 
+// dmlTargetSuffix holds the optional clauses after a DML target; see
+// dml_target_suffix in googlesql.tm.
+type dmlTargetSuffix struct {
+	atVersion *ast.AtVersionClause
+	alias     *ast.Alias
+	timestamp *ast.WithTimestamp
+	offset    *ast.WithOffset
+	end       int
+}
+
+// parseDmlTargetSuffix parses "[AT (...)] [[AS] alias] [WITH TIMESTAMP [AS
+// alias]] [WITH OFFSET [[AS] alias]]"; WITH TIMESTAMP is only allowed without
+// AT. See dml_target_suffix in googlesql.tm. end is the end offset of the
+// last clause parsed, or -1 when there is none.
+func (p *parser) parseDmlTargetSuffix() (dmlTargetSuffix, error) {
+	suffix := dmlTargetSuffix{end: -1}
+	if p.atAtVersionClause() {
+		ver, err := p.parseAtVersionClause()
+		if err != nil {
+			return suffix, err
+		}
+		suffix.atVersion = ver
+		suffix.end = ver.End()
+	}
+	alias, err := p.parseOptionalAlias()
+	if err != nil {
+		return suffix, err
+	}
+	if alias != nil {
+		suffix.alias = alias
+		suffix.end = alias.End()
+	}
+	if suffix.atVersion == nil && isKeyword(p.peek(), "WITH") && isKeyword(p.peekAt(1), "TIMESTAMP") {
+		ts, err := p.parseWithTimestamp()
+		if err != nil {
+			return suffix, err
+		}
+		suffix.timestamp = ts
+		suffix.end = ts.End()
+	}
+	if isKeyword(p.peek(), "WITH") {
+		offset, err := p.parseWithOffsetClause()
+		if err != nil {
+			return suffix, err
+		}
+		suffix.offset = offset
+		suffix.end = offset.End()
+	}
+	return suffix, nil
+}
+
+// parseWithTimestamp parses "WITH TIMESTAMP [AS alias]"; see
+// with_timestamp_clause in googlesql.tm. WITH TIMESTAMP are the next tokens.
+func (p *parser) parseWithTimestamp() (*ast.WithTimestamp, error) {
+	withTok := p.advance() // WITH
+	tsTok := p.advance()   // TIMESTAMP
+	ts := &ast.WithTimestamp{Span: span(withTok.Pos, tsTok.End)}
+	if isKeyword(p.peek(), "AS") {
+		alias, err := p.parseOptionalAlias()
+		if err != nil {
+			return nil, err
+		}
+		ts.Alias = alias
+		ts.Stop = alias.End()
+	}
+	return ts, nil
+}
+
+// parseVersionAwareClause parses an optional AT (...) or WITH TIMESTAMP
+// clause; see version_aware_clause in googlesql.tm.
+func (p *parser) parseVersionAwareClause() (*ast.AtVersionClause, *ast.WithTimestamp, error) {
+	if p.atAtVersionClause() {
+		ver, err := p.parseAtVersionClause()
+		return ver, nil, err
+	}
+	if isKeyword(p.peek(), "WITH") && isKeyword(p.peekAt(1), "TIMESTAMP") {
+		ts, err := p.parseWithTimestamp()
+		return nil, ts, err
+	}
+	return nil, nil, nil
+}
+
+// parseInsertColumnItemList parses "( insert_column_item, ... )" with the
+// opening parenthesis as the next token; see insert_column_list in
+// googlesql.tm.
+func (p *parser) parseInsertColumnItemList() (*ast.InsertColumnList, error) {
+	lparen := p.advance() // (
+	list := &ast.InsertColumnList{Span: span(lparen.Pos, 0)}
+	for {
+		tok := p.peek()
+		if (tok.Kind != token.IDENT && tok.Kind != token.QUOTED_IDENT) || p.isReserved(tok) {
+			return nil, p.errorf(tok.Pos, "Syntax error: Unexpected %s", describeToken(tok))
+		}
+		name := p.parseIdentifierToken(p.advance())
+		item := &ast.InsertColumnItem{Span: name.Span, Name: name}
+		if isKeyword(p.peek(), "USING") {
+			using, err := p.parseInsertColumnUsingClause()
+			if err != nil {
+				return nil, err
+			}
+			item.Using = using
+			item.Stop = using.End()
+		}
+		list.Items = append(list.Items, item)
+		if p.peek().Kind != token.COMMA {
+			break
+		}
+		p.advance()
+	}
+	rparen, err := p.expect(token.RPAREN, `")"`)
+	if err != nil {
+		return nil, err
+	}
+	list.Stop = rparen.End
+	return list, nil
+}
+
+// parseInsertColumnUsingClause parses "USING {FUNCTION path | lambda}
+// [DEFAULT expression]"; see insert_column_using_clause in googlesql.tm.
+func (p *parser) parseInsertColumnUsingClause() (*ast.InsertColumnUsingClause, error) {
+	usingTok := p.advance() // USING
+	clause := &ast.InsertColumnUsingClause{}
+	if p.atKeywordPathArg("FUNCTION") {
+		fn, err := p.parseFunctionRefArg()
+		if err != nil {
+			return nil, err
+		}
+		clause.Function = fn
+	} else {
+		params, err := p.parseExpression()
+		if err != nil {
+			return nil, err
+		}
+		if p.peek().Kind != token.ARROW {
+			return nil, p.errorf(p.peek().Pos, "Syntax error: Expected -> but got %s", describeToken(p.peek()))
+		}
+		lambda, err := p.finishLambda(params)
+		if err != nil {
+			return nil, err
+		}
+		clause.Function = lambda
+	}
+	clause.Span = span(usingTok.Pos, p.extEnd(clause.Function))
+	if isKeyword(p.peek(), "DEFAULT") {
+		p.advance()
+		def, err := p.parseExpression()
+		if err != nil {
+			return nil, err
+		}
+		clause.Default = def
+		clause.Stop = p.extEnd(def)
+	}
+	return clause, nil
+}
+
 // parseInsertColumnList parses "( ident, ... )" with the opening parenthesis
 // as the next token; see column_list in googlesql.tm.
 func (p *parser) parseInsertColumnList() (*ast.ColumnList, error) {
@@ -2083,31 +2271,25 @@ func (p *parser) parseUpdateStatement() (ast.Statement, error) {
 		return nil, err
 	}
 	stmt := &ast.UpdateStatement{Span: span(updateTok.Pos, p.extEnd(target)), Target: target}
-	// Optional table alias, before the WITH OFFSET / SET clauses; see as_alias
-	// in update_statement in googlesql.tm.
-	alias, err := p.parseOptionalAlias()
+	hint, err := p.parseOptionalHint()
 	if err != nil {
 		return nil, err
 	}
-	if alias != nil {
-		stmt.Alias = alias
-		stmt.Stop = alias.End()
+	if hint != nil {
+		stmt.Hint = hint
+		stmt.Stop = hint.End()
 	}
-	if isKeyword(p.peek(), "WITH") {
-		offset, err := p.parseWithOffsetClause()
-		if err != nil {
-			return nil, err
-		}
-		stmt.Offset = offset
-		stmt.Stop = offset.End()
+	suffix, err := p.parseDmlTargetSuffix()
+	if err != nil {
+		return nil, err
 	}
-	// After the target and optional alias/offset the LALR parser can still shift
-	// an alias identifier or WITH, so a non-SET token here is reported
-	// generically as unexpected rather than "Expected keyword SET".
-	if !isKeyword(p.peek(), "SET") {
-		return nil, p.errorf(p.peek().Pos, "Syntax error: Unexpected %s", describeToken(p.peek()))
+	stmt.AtVersion, stmt.Alias, stmt.Timestamp, stmt.Offset = suffix.atVersion, suffix.alias, suffix.timestamp, suffix.offset
+	if suffix.end >= 0 {
+		stmt.Stop = suffix.end
 	}
-	p.advance() // SET
+	if _, err := p.expectKeyword("SET"); err != nil {
+		return nil, err
+	}
 	items, err := p.parseUpdateItemList()
 	if err != nil {
 		return nil, err
@@ -2271,6 +2453,13 @@ func (p *parser) parseMergeStatement() (ast.Statement, error) {
 func (p *parser) parseMergeSource() (ast.Node, error) {
 	if p.peek().Kind == token.LPAREN {
 		return p.parseTableSubquery()
+	}
+	if tok := p.peek(); tok.Kind == token.STRING {
+		lit, err := p.parseStringLiteralValue()
+		if err != nil {
+			return nil, err
+		}
+		return &ast.TablePathExpression{Span: lit.Span, StringLiteral: lit}, nil
 	}
 	if tok := p.peek(); tok.Kind != token.IDENT && tok.Kind != token.QUOTED_IDENT {
 		return nil, p.errorf(tok.Pos, "Syntax error: Unexpected %s", describeToken(tok))
@@ -2641,7 +2830,7 @@ func (p *parser) parseCallStatement() (ast.Statement, error) {
 		}
 	}
 	if tok := p.peek(); tok.Kind != token.RPAREN {
-		return nil, p.errorf(tok.Pos, `Syntax error: Expected ")" or "," but got %s`, describeToken(tok))
+		return nil, p.errorf(tok.Pos, `Syntax error: Expected ")" but got %s`, describeToken(tok))
 	}
 	stmt.Stop = p.advance().End // )
 	return stmt, nil
@@ -9479,28 +9668,86 @@ func (p *parser) parseQueryPrimary() (ast.Node, error) {
 	return nil, p.errorf(tok.Pos, `Syntax error: Expected "(" or keyword SELECT or keyword TABLE but got %s`, describeToken(tok))
 }
 
-// parseTableClause parses "TABLE path"; see table_clause in googlesql.tm.
-// Table-valued function calls after TABLE are not implemented yet.
+// parseTableClause parses "TABLE table_clause_no_keyword"; see table_clause
+// in googlesql.tm. TABLE is the next token.
 func (p *parser) parseTableClause() (*ast.TableClause, error) {
 	tableTok := p.advance() // TABLE
-	body, err := p.parseTableClauseNoKeyword()
+	clause, err := p.parseTableClauseNoKeyword()
 	if err != nil {
 		return nil, err
 	}
-	return &ast.TableClause{Span: span(tableTok.Pos, body.End()), Table: body}, nil
+	clause.Span = span(tableTok.Pos, clause.End())
+	return clause, nil
 }
 
 // parseTableClauseNoKeyword parses the operand after the TABLE keyword of a
-// table clause: either a path expression (TABLE path) or a table-valued
-// function call (TABLE path(args...)); see table_clause_no_keyword in
-// googlesql.tm.
-func (p *parser) parseTableClauseNoKeyword() (ast.Node, error) {
+// table clause: a table_clause_target, or a parenthesized target (or
+// parenthesized query) with optional PARTITION BY and ORDER BY; see
+// table_clause_no_keyword in googlesql.tm.
+func (p *parser) parseTableClauseNoKeyword() (*ast.TableClause, error) {
+	if lparen := p.peek(); lparen.Kind == token.LPAREN {
+		p.advance()
+		var (
+			target ast.Node
+			err    error
+		)
+		if p.peek().Kind == token.LPAREN {
+			target, _, err = p.parseParenthesizedQuery()
+		} else {
+			target, err = p.parseTableClauseTarget()
+		}
+		if err != nil {
+			return nil, err
+		}
+		clause := &ast.TableClause{Table: target}
+		if isKeyword(p.peek(), "PARTITION") {
+			pb, err := p.parsePartitionBy()
+			if err != nil {
+				return nil, err
+			}
+			clause.PartitionBy = pb
+		}
+		if isKeyword(p.peek(), "ORDER") {
+			ob, err := p.parseOrderBy(false)
+			if err != nil {
+				return nil, err
+			}
+			clause.OrderBy = ob
+		}
+		rparen, err := p.expect(token.RPAREN, `")"`)
+		if err != nil {
+			return nil, err
+		}
+		clause.Span = span(lparen.Pos, rparen.End)
+		return clause, nil
+	}
+	target, err := p.parseTableClauseTarget()
+	if err != nil {
+		return nil, err
+	}
+	return &ast.TableClause{Span: span(target.Pos(), target.End()), Table: target}, nil
+}
+
+// parseTableClauseTarget parses a path expression with an optional AT
+// versioning clause, a table-valued function call, or a string literal; see
+// table_clause_target in googlesql.tm.
+func (p *parser) parseTableClauseTarget() (ast.Node, error) {
+	if p.peek().Kind == token.STRING {
+		return p.parseStringLiteralValue()
+	}
 	path, err := p.parsePathExpression()
 	if err != nil {
 		return nil, err
 	}
 	if p.peek().Kind == token.LPAREN {
 		return p.parseTVFRest(path)
+	}
+	if p.atAtVersionClause() {
+		ver, err := p.parseAtVersionClause()
+		if err != nil {
+			return nil, err
+		}
+		return &ast.PathExpressionWithVersion{Span: span(path.Pos(), ver.End()), Path: path, Version: ver}, nil
 	}
 	return path, nil
 }
@@ -9675,8 +9922,20 @@ func (p *parser) parsePipeInsert(pipeTok token.Token) (ast.Node, error) {
 		stmt.Hint = hint
 		stmt.Stop = hint.End()
 	}
+	atVersion, timestamp, err := p.parseVersionAwareClause()
+	if err != nil {
+		return nil, err
+	}
+	if atVersion != nil {
+		stmt.AtVersion = atVersion
+		stmt.Stop = atVersion.End()
+	}
+	if timestamp != nil {
+		stmt.Timestamp = timestamp
+		stmt.Stop = timestamp.End()
+	}
 	if p.peek().Kind == token.LPAREN {
-		cols, err := p.parseInsertColumnList()
+		cols, err := p.parseInsertColumnItemList()
 		if err != nil {
 			return nil, err
 		}
@@ -11111,15 +11370,15 @@ func (p *parser) parseTablePrimary() (ast.Node, error) {
 }
 
 func (p *parser) parseTablePrimaryBase() (ast.Node, error) {
-	// A query parameter or system variable cannot appear where a table name is
-	// expected; the reference reports a dedicated error (no "Syntax error:"
-	// prefix) at the "@"/"?"/"@@" token. See the "@", "?", and "@@" table
-	// primary rules in googlesql.tm.
+	// Outside the first FROM item (see parseFromClauseContents), a parameter
+	// or system variable is a plain syntax error at its "@"/"?"/"@@" token.
 	switch tok := p.peek(); tok.Kind {
-	case token.PARAM, token.ATSIGN, token.QUESTION:
-		return nil, p.errorf(tok.Pos, "Query parameters cannot be used in place of table names")
+	case token.PARAM, token.ATSIGN:
+		return nil, p.errorf(tok.Pos, `Syntax error: Unexpected "@"`)
+	case token.QUESTION:
+		return nil, p.errorf(tok.Pos, `Syntax error: Unexpected "?"`)
 	case token.SYSTEM_VARIABLE:
-		return nil, p.errorf(tok.Pos, "System variables cannot be used in place of table names")
+		return nil, p.errorf(tok.Pos, `Syntax error: Unexpected "@@"`)
 	}
 	// GRAPH_TABLE(...) is a graph table expression when GRAPH_TABLE is a
 	// reserved keyword; see graph_table_query in googlesql.tm.
@@ -11225,6 +11484,14 @@ func (p *parser) parseTablePathExpression() (ast.Node, error) {
 			return nil, err
 		}
 		table = &ast.TablePathExpression{Span: span(unnest.Pos(), unnest.End()), UnnestExpr: unnest}
+	} else if p.peek().Kind == token.STRING {
+		// A STRING literal table reference, e.g. FROM 'path'; see
+		// table_path_expression_base in googlesql.tm.
+		lit, err := p.parseStringLiteralValue()
+		if err != nil {
+			return nil, err
+		}
+		table = &ast.TablePathExpression{Span: span(lit.Pos(), lit.End()), StringLiteral: lit}
 	} else if isKeyword(p.peek(), "IF") && p.peekAt(1).Kind == token.LPAREN {
 		// "IF(...)" is the only reserved keyword accepted as a TVF name in the
 		// FROM clause; see the "(path_expression | IF)" tvf rule in
@@ -11253,10 +11520,10 @@ func (p *parser) parseTablePathExpression() (ast.Node, error) {
 	// Array element access and generalized field access on a table path are
 	// only allowed inside UNNEST; see table_path_expression_base in
 	// googlesql.tm.
-	if tok := p.peek(); tok.Kind == token.LBRACKET {
+	if tok := p.peek(); tok.Kind == token.LBRACKET && table.StringLiteral == nil {
 		return nil, p.errorf(tok.Pos, "Syntax error: Array element access is not allowed in the FROM clause without UNNEST; Use UNNEST(<expression>)")
 	}
-	if p.peek().Kind == token.DOT && p.peekAt(1).Kind == token.LPAREN {
+	if p.peek().Kind == token.DOT && p.peekAt(1).Kind == token.LPAREN && table.StringLiteral == nil {
 		return nil, p.errorf(p.peekAt(1).Pos, "Syntax error: Generalized field access is not allowed in the FROM clause without UNNEST; Use UNNEST(<expression>)")
 	}
 	// An optional hint (@{...}) between the table path and the alias; see
@@ -11578,13 +11845,11 @@ func (p *parser) parseTVFArgument(emptyListAllowed bool) (*ast.TVFArgument, erro
 		// "(" named_argument ")": a named argument must not be parenthesized;
 		// see tvf_argument in googlesql.tm. The error points at the open paren.
 		return nil, p.errorf(tok.Pos, "Syntax error: Named arguments for table-valued function calls written as \"name => value\" must not be enclosed in parentheses. To fix this, replace (name => value) with name => value")
-	case isKeyword(tok, "TABLE") && isPathStart(p.peekAt(1)):
-		p.advance() // TABLE
-		body, err := p.parseTableClauseNoKeyword()
+	case isKeyword(tok, "TABLE") && (isPathStart(p.peekAt(1)) || p.peekAt(1).Kind == token.LPAREN || p.peekAt(1).Kind == token.STRING):
+		clause, err := p.parseTableClause()
 		if err != nil {
 			return nil, err
 		}
-		clause := &ast.TableClause{Span: span(tok.Pos, body.End()), Table: body}
 		return &ast.TVFArgument{Span: clause.Span, Expr: clause}, nil
 	case isKeyword(tok, "MODEL") && isPathStart(p.peekAt(1)):
 		p.advance() // MODEL
@@ -11615,20 +11880,20 @@ func (p *parser) parseTVFArgument(emptyListAllowed bool) (*ast.TVFArgument, erro
 		}
 		clause := &ast.ConnectionClause{Span: span(tok.Pos, path.End()), Path: path}
 		return &ast.TVFArgument{Span: clause.Span, Expr: clause}, nil
-	case isPathStart(tok) && p.peekAt(1).Kind == token.LAMBDA:
-		// named_argument: identifier "=>" expression, or named_non_expr_argument:
+	case p.atNamedArgument() || isKeyword(tok, "PROTO"):
+		// named_argument: identifier "=>" value, or named_non_expr_argument:
 		// identifier "=>" table_clause; see tvf_argument in googlesql.tm.
-		name := p.parseIdentifierToken(p.advance())
-		p.advance() // consume =>
-		if tableTok := p.peek(); isKeyword(tableTok, "TABLE") && isPathStart(p.peekAt(1)) {
+		name, err := p.parseNamedArgumentName()
+		if err != nil {
+			return nil, err
+		}
+		if tableTok := p.peek(); isKeyword(tableTok, "TABLE") && (isPathStart(p.peekAt(1)) || p.peekAt(1).Kind == token.LPAREN || p.peekAt(1).Kind == token.STRING) {
 			// named_non_expr_argument: the TABLE clause value is wrapped in a
 			// Query and an ExpressionSubquery, both spanning the table clause.
-			p.advance() // TABLE
-			body, err := p.parseTableClauseNoKeyword()
+			clause, err := p.parseTableClause()
 			if err != nil {
 				return nil, err
 			}
-			clause := &ast.TableClause{Span: span(tableTok.Pos, body.End()), Table: body}
 			query := &ast.Query{Span: clause.Span, QueryExpr: clause}
 			subquery := &ast.ExpressionSubquery{Span: clause.Span, Query: query}
 			named := &ast.NamedArgument{
@@ -11638,22 +11903,9 @@ func (p *parser) parseTVFArgument(emptyListAllowed bool) (*ast.TVFArgument, erro
 			}
 			return &ast.TVFArgument{Span: named.Span, Expr: named}, nil
 		}
-		if p.atInputTableArgument() {
-			// named_argument: identifier "=>" input_table_argument; see
-			// googlesql.tm.
-			arg := p.parseInputTableArgument()
-			named := &ast.NamedArgument{Span: span(name.Pos(), arg.End()), Name: name, Value: arg}
-			return &ast.TVFArgument{Span: named.Span, Expr: named}, nil
-		}
-		value, err := p.parseExpressionOrColumnListSpec()
+		value, err := p.parseNamedArgumentValue()
 		if err != nil {
 			return nil, err
-		}
-		if _, isSpec := value.(*ast.ColumnListSpec); !isSpec && p.peek().Kind == token.ARROW {
-			value, err = p.finishLambda(value)
-			if err != nil {
-				return nil, err
-			}
 		}
 		named := &ast.NamedArgument{
 			Span:  span(name.Pos(), p.extEnd(value)),
@@ -11661,6 +11913,25 @@ func (p *parser) parseTVFArgument(emptyListAllowed bool) (*ast.TVFArgument, erro
 			Value: value,
 		}
 		return &ast.TVFArgument{Span: named.Span, Expr: named}, nil
+	case p.atKeywordPathArg("GRAPH"):
+		kw, path, err := p.parseKeywordPath()
+		if err != nil {
+			return nil, err
+		}
+		clause := &ast.GraphClause{Span: span(kw.Pos, path.End()), Path: path}
+		return &ast.TVFArgument{Span: clause.Span, Expr: clause}, nil
+	case p.atKeywordPathArg("FUNCTION"):
+		ref, err := p.parseFunctionRefArg()
+		if err != nil {
+			return nil, err
+		}
+		return &ast.TVFArgument{Span: ref.Span, Expr: ref}, nil
+	case p.atLambdaNoParams():
+		lambda, err := p.parseLambdaNoParams()
+		if err != nil {
+			return nil, err
+		}
+		return &ast.TVFArgument{Span: span(lambda.Pos(), lambda.End()), Expr: lambda}, nil
 	}
 	if p.atColumnListSpec() {
 		spec, err := p.parseColumnListSpec()
@@ -11683,6 +11954,13 @@ func (p *parser) parseTVFArgument(emptyListAllowed bool) (*ast.TVFArgument, erro
 			return nil, p.errorf(p.peek().Pos, `Syntax error: Expected ")" but got %s`, describeToken(p.peek()))
 		}
 		return nil, err
+	}
+	if p.peek().Kind == token.ARROW {
+		lambda, err := p.finishLambda(expr)
+		if err != nil {
+			return nil, err
+		}
+		return &ast.TVFArgument{Span: span(lambda.Pos(), lambda.End()), Expr: lambda}, nil
 	}
 	return &ast.TVFArgument{Span: span(p.extStart(expr), p.extEnd(expr)), Expr: expr}, nil
 }
@@ -11763,6 +12041,106 @@ func (p *parser) finishLambda(params ast.Node) (ast.Node, error) {
 		return nil, err
 	}
 	return &ast.Lambda{Span: span(p.extStart(params), p.extEnd(body)), Params: params, Body: body}, nil
+}
+
+// isPathStartToken reports whether tok can begin a path expression (an
+// identifier or non-reserved keyword).
+func (p *parser) isPathStartToken(tok token.Token) bool {
+	return (tok.Kind == token.IDENT || tok.Kind == token.QUOTED_IDENT) && !p.isReserved(tok)
+}
+
+// atKeywordPathArg reports whether the next tokens are the keyword kw followed
+// by a path expression, as in "FUNCTION p", "MODEL m" or "GRAPH g".
+func (p *parser) atKeywordPathArg(kw string) bool {
+	// The reference lookahead transformer turns MODEL/SEQUENCE/FUNCTION into
+	// an identifier when followed by CLAMPED; see lookahead_transformer.cc.
+	return isKeyword(p.peek(), kw) && p.isPathStartToken(p.peekAt(1)) && !isKeyword(p.peekAt(1), "CLAMPED")
+}
+
+// parseKeywordPath consumes a keyword followed by a path expression and
+// returns the keyword token and the path.
+func (p *parser) parseKeywordPath() (token.Token, *ast.PathExpression, error) {
+	kw := p.advance()
+	path, err := p.parsePathExpression()
+	return kw, path, err
+}
+
+// parseFunctionRefArg parses "FUNCTION path_expression"; see function_ref_arg
+// in googlesql.tm.
+func (p *parser) parseFunctionRefArg() (*ast.FunctionRefArg, error) {
+	kw, path, err := p.parseKeywordPath()
+	if err != nil {
+		return nil, err
+	}
+	return &ast.FunctionRefArg{Span: span(kw.Pos, path.End()), Path: path}, nil
+}
+
+// atNamedArgument reports whether the next tokens begin "name =>", where name
+// is an identifier or one of the reserved keywords accepted as an argument
+// name (PROTO); see identifier_in_named_arguments in googlesql.tm.
+func (p *parser) atNamedArgument() bool {
+	tok := p.peek()
+	return p.peekAt(1).Kind == token.LAMBDA && (p.isPathStartToken(tok) || isKeyword(tok, "PROTO"))
+}
+
+// atLambdaNoParams reports whether the next tokens are "( ) ->".
+func (p *parser) atLambdaNoParams() bool {
+	return p.peek().Kind == token.LPAREN && p.peekAt(1).Kind == token.RPAREN && p.peekAt(2).Kind == token.ARROW
+}
+
+// parseLambdaNoParams parses "() -> expression".
+func (p *parser) parseLambdaNoParams() (ast.Node, error) {
+	lp := p.advance() // (
+	rp := p.advance() // )
+	params := &ast.StructConstructorWithParens{Span: span(lp.Pos, rp.End)}
+	return p.finishLambda(params)
+}
+
+// parseNamedArgumentValue parses the value of a named argument after "=>":
+// an expression, lambda, FUNCTION/MODEL/SEQUENCE reference, INPUT TABLE or
+// COLUMNS(...); see named_argument in googlesql.tm.
+func (p *parser) parseNamedArgumentValue() (ast.Node, error) {
+	switch {
+	case p.atInputTableArgument():
+		return p.parseInputTableArgument(), nil
+	case p.atColumnListSpec():
+		return p.parseColumnListSpec()
+	case p.atKeywordPathArg("FUNCTION"):
+		return p.parseFunctionRefArg()
+	case p.atKeywordPathArg("MODEL"):
+		kw, path, err := p.parseKeywordPath()
+		if err != nil {
+			return nil, err
+		}
+		return &ast.ModelArg{Span: span(kw.Pos, path.End()), Path: path}, nil
+	case p.atKeywordPathArg("SEQUENCE") && !isKeyword(p.peekAt(1), "CLAMPED"):
+		kw, path, err := p.parseKeywordPath()
+		if err != nil {
+			return nil, err
+		}
+		return &ast.SequenceArg{Span: span(kw.Pos, path.End()), Sequence: path}, nil
+	case p.atLambdaNoParams():
+		return p.parseLambdaNoParams()
+	}
+	value, err := p.parseExpression()
+	if err != nil {
+		return nil, err
+	}
+	if p.peek().Kind == token.ARROW {
+		return p.finishLambda(value)
+	}
+	return value, nil
+}
+
+// parseNamedArgumentName parses the name of a named argument and the "=>"
+// that follows it. PROTO is accepted as a name although it is reserved; see
+// identifier_in_named_arguments in googlesql.tm.
+func (p *parser) parseNamedArgumentName() (*ast.Identifier, error) {
+	name := p.parseIdentifierToken(p.advance())
+	if _, err := p.expect(token.LAMBDA, "=>"); err != nil {
+		return nil, err
+	}
+	return name, nil
 }
 
 // parseExpressionWithOptAlias parses an expression with an optional alias
@@ -12912,7 +13290,9 @@ func (p *parser) isAllowedInComparison(n ast.Node) bool {
 func (p *parser) parseInRhs(quantified bool) (query *ast.Query, list *ast.InList, end int, err error) {
 	lparen := p.peek()
 	var qerr error
-	if p.lparenStartsQuery() {
+	// After "IN (", TABLE does not start a TABLE clause; see the KW_TABLE
+	// case in lookahead_transformer.cc.
+	if p.lparenStartsQuery() && !isKeyword(p.peekAt(1), "TABLE") {
 		save := p.pos
 		p.advance() // (
 		inner, ierr := p.parseQuery()
@@ -14295,38 +14675,33 @@ func (p *parser) finishFunctionCallBase(path *ast.PathExpression, base ast.Node,
 					return nil, perr
 				}
 				arg = &ast.SequenceArg{Span: span(seqTok.Pos, seqPath.End()), Sequence: seqPath}
-			case p.peekAt(1).Kind == token.LAMBDA &&
-				(p.peek().Kind == token.IDENT || p.peek().Kind == token.QUOTED_IDENT) &&
-				!p.isReserved(p.peek()):
-				// named_argument: identifier "=>" (expression |
-				// input_table_argument); see function_call_argument in
-				// googlesql.tm.
-				name := p.parseIdentifierToken(p.advance())
-				p.advance() // consume =>
-				if p.atInputTableArgument() {
-					input := p.parseInputTableArgument()
-					arg = &ast.NamedArgument{
-						Span:  span(name.Pos(), input.End()),
-						Name:  name,
-						Value: input,
-					}
-					break
+			case p.atNamedArgument() || isKeyword(p.peek(), "PROTO"):
+				// named_argument: identifier_in_named_arguments "=>" value; see
+				// function_call_argument in googlesql.tm.
+				name, nerr := p.parseNamedArgumentName()
+				if nerr != nil {
+					return nil, nerr
 				}
-				value, verr := p.parseExpressionOrColumnListSpec()
+				value, verr := p.parseNamedArgumentValue()
 				if verr != nil {
 					return nil, verr
-				}
-				if _, isSpec := value.(*ast.ColumnListSpec); !isSpec && p.peek().Kind == token.ARROW {
-					value, verr = p.finishLambda(value)
-					if verr != nil {
-						return nil, verr
-					}
 				}
 				arg = &ast.NamedArgument{
 					Span:  span(name.Pos(), p.extEnd(value)),
 					Name:  name,
 					Value: value,
 				}
+			case p.atKeywordPathArg("FUNCTION"):
+				arg, err = p.parseFunctionRefArg()
+				if err != nil {
+					return nil, err
+				}
+			case p.atKeywordPathArg("MODEL"):
+				kw, path, perr := p.parseKeywordPath()
+				if perr != nil {
+					return nil, perr
+				}
+				arg = &ast.ModelArg{Span: span(kw.Pos, path.End()), Path: path}
 			case p.peek().Kind == token.LPAREN && p.peekAt(1).Kind == token.RPAREN &&
 				p.peekAt(2).Kind == token.ARROW:
 				// No-param lambda "() -> expr"; the empty argument list is an

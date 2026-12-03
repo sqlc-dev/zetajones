@@ -196,6 +196,16 @@ func nodeString(n ast.Node) string {
 		return "ForVersionClause(version_type=" + t.VersionType + ")"
 	case *ast.AtVersionClause:
 		return "AtVersionClause"
+	case *ast.WithTimestamp:
+		return "WithTimestamp"
+	case *ast.DeleteUsingClause:
+		return "DeleteUsingClause"
+	case *ast.InsertColumnList:
+		return "InsertColumnList"
+	case *ast.InsertColumnItem:
+		return "InsertColumnItem"
+	case *ast.InsertColumnUsingClause:
+		return "InsertColumnUsingClause"
 	case *ast.PathExpressionWithVersion:
 		return "PathExpressionWithVersion"
 	case *ast.ArrayConstructor:
@@ -566,6 +576,12 @@ func nodeString(n ast.Node) string {
 		return "ExpressionList"
 	case *ast.ConnectionKeyValuePair:
 		return "ConnectionKeyValuePair"
+	case *ast.FunctionRefArg:
+		return "FunctionRefArg"
+	case *ast.ModelArg:
+		return "ModelArg"
+	case *ast.GraphClause:
+		return "GraphClause"
 	case *ast.BinaryExpression:
 		// See ASTBinaryExpression::GetSQLForOperator in parse_tree.cc for
 		// how is_not combines with the operator name.

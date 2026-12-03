@@ -17,6 +17,16 @@ import (
 // with optional ON/USING clauses)*"; see from_clause_contents in
 // googlesql.tm. The result may still need transformJoinExpression applied.
 func (p *parser) parseFromClauseContents() (ast.Node, error) {
+	// A query parameter or system variable cannot be the first FROM item; the
+	// reference reports a dedicated error (no "Syntax error:" prefix) at the
+	// "@"/"?"/"@@" token. See the "@", "?", and "@@" alternatives of
+	// from_clause_contents in googlesql.tm.
+	switch tok := p.peek(); tok.Kind {
+	case token.PARAM, token.ATSIGN, token.QUESTION:
+		return nil, p.errorf(tok.Pos, "Query parameters cannot be used in place of table names")
+	case token.SYSTEM_VARIABLE:
+		return nil, p.errorf(tok.Pos, "System variables cannot be used in place of table names")
+	}
 	lhs, err := p.parseTablePrimary()
 	if err != nil {
 		return nil, err
